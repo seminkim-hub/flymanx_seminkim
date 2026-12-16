@@ -1,0 +1,955 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import Image from "next/image";
+import GameGuide from "./game-guide";
+import { PatchNotes, PatchNoteIcon } from "./patch-notes";
+import { useAuth } from "@/lib/supabase/auth-context";
+import AccountMenu from "@/components/account-menu";
+import { Dashboard, TrophyIcon } from "./dashboard";
+import { GameResult, type RunResult, type SaveStatus } from "./game-result";
+import { BOSSES } from "./bosses";
+import { drawBoss } from "./boss-art";
+import { drawBossProjectile } from "./boss-effects";
+import hudStyles from "./stage-hud.module.css";
+import type { MyRecords } from "@/lib/scores";
+import { canSaveScore } from "@/lib/scores-auth";
+import { clamp, ENEMIES, freshWorld, HEIGHT, itemLetter, MAX_BOMBS, MAX_HEALTH, MAX_MISSILES, POWER_SECONDS, STAGES, SUPER_MOVE_MULTIPLIER, SUPER_SECONDS, stepWorld, activateBomb, WIDTH, type SoundEvent } from "./flyman-engine";
+
+type Mode = "start" | "playing" | "paused" | "confirm-quit" | "settings" | "over";
+type Preferences = { theme: "dark" | "light"; volume: number; sfxVolume: number };
+const DEFAULT_PREFERENCES: Preferences = { theme: "dark", volume: 3, sfxVolume: 3 };
+const PREFERENCES_KEY = "flyman-preferences-v2";
+
+function VolumeControl({ label, value, onChange }: { label: string; value: number; onChange: (value: number) => void }) {
+  return <div className="settings-group">
+    <h3>{label}</h3>
+    <div className="volume-control" role="group" aria-label={label}>
+      <button type="button" className="volume-step" aria-label={`${label} 줄이기`} disabled={value === 0}
+        onClick={() => onChange(Math.max(0, value - 1))}>−</button>
+      <div className="volume-wave">
+        {[1, 2, 3, 4, 5].map(level => <button key={level} type="button"
+          aria-label={`${label} ${level * 20}%`} aria-pressed={value === level}
+          className={`wave-button wave-level-${level} ${level <= value ? "wave-lit" : ""}`}
+          onClick={() => onChange(level)}><span aria-hidden="true" /></button>)}
+        {value === 0 && <div className="volume-mute-overlay" role="status" aria-label={`${label} 음소거`}>
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor" shapeRendering="crispEdges" aria-hidden="true">
+            <path d="M2 9h5V7h2V5h2V3h3v18h-3v-2H9v-2H7v-2H2z" />
+            <path d="M16 8h2v2h2V8h2v2h-2v2h-2v2h-2v2h2v-2h2v-2h2v2h-2v2h-2v-2h-2v-2h2v-2h-2z" />
+          </svg>
+        </div>}
+      </div>
+      <button type="button" className="volume-step" aria-label={`${label} 높이기`} disabled={value === 5}
+        onClick={() => onChange(Math.min(5, value + 1))}>+</button>
+    </div>
+  </div>;
+}
+type Loadout = { bullet: number; tracking: number; splash: number; shield: boolean };
+const INITIAL_LOADOUT: Loadout = { bullet: 1, tracking: 0, splash: 0, shield: false };
+
+function LoadoutDisplay({ loadout }: { loadout: Loadout }) {
+  const rows = [
+    { name: "탄환", icon: "box-bullet", level: loadout.bullet, max: 8 },
+    { name: "트래커", icon: "box-T", level: loadout.tracking, max: MAX_MISSILES },
+    { name: "헬파이어", icon: "box-H", level: loadout.splash, max: MAX_MISSILES },
+    { name: "방어", icon: "shield", level: Number(loadout.shield), max: 1 },
+  ];
+  return <div className="loadout-panel" aria-label="무기 및 보호막 강화 현황">
+    {rows.map(row => <div className="loadout-row" key={row.name}>
+      <Image src={`/game/pixel/${row.icon}.png`} alt="" width={20} height={20} unoptimized />
+      <span>{row.name}</span><strong>{row.level}/{row.max}</strong>
+      <div className="loadout-segments" aria-hidden="true">
+        {Array.from({ length: row.max }, (_, i) => <i key={i} className={i < row.level ? "active" : ""} />)}
+      </div>
+    </div>)}
+  </div>;
+}
+
+function GameDialog({ title, onClose, children }: {
+  title: string; onClose: () => void; children: React.ReactNode;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = ref.current;
+    if (!dialog) return;
+    dialog.showModal();
+    return () => dialog.close();
+  }, []);
+  return <dialog ref={ref} className={title === "게임 가이드" || title === "패치노트" ? "game-dialog guide-dialog" : title === "대시보드" ? "game-dialog guide-dialog dashboard-dialog" : title === "환경설정" ? "game-dialog settings-dialog" : "game-dialog"} aria-label={title}
+    onCancel={(event) => { event.preventDefault(); onClose(); }}>
+    <button className="dialog-close" type="button" onClick={onClose} aria-label="닫기">×</button>
+    <h2>{title}</h2>
+    {children}
+  </dialog>;
+}
+
+const spriteNames = [
+  "player", "bee", "butterfly", "beetle", "fly", "mosquito", "spider", "mini-spider", "deermon",
+  "bullet-shot", "sting", "radial", "poison", "tracking", "splash", "shield-ring",
+  "medal", "box-bullet", "box-T", "box-H", "shield", "heal-pack", "bomb", "super-star", "power",
+  "boss-1", "boss-2", "boss-3", "boss-4", "boss-5", "boss-6",
+];
+
+function drawExplosion(ctx: CanvasRenderingContext2D, x: number, y: number, age: number, radius: number, hit?: boolean, pickup?: boolean) {
+  const progress = clamp(age / (hit ? 0.16 : 0.42), 0, 1);
+  const pixel = hit ? 3 : 5;
+  const colors = pickup ? ["#e7fbff", "#a9edff", "#64cfff", "#429fef"] : ["#fff5b5", "#ffcc42", "#ff7530", "#c83b25"];
+  const count = hit ? 8 : 16;
+  const reach = radius * (0.25 + progress * 0.85);
+  for (let i = 0; i < count; i++) {
+    const angle = i * Math.PI * 2 / count;
+    const distance = reach * (i % 2 ? 0.7 : 1);
+    const px = Math.round((x + Math.cos(angle) * distance) / pixel) * pixel;
+    const py = Math.round((y + Math.sin(angle) * distance) / pixel) * pixel;
+    ctx.fillStyle = colors[Math.min(3, Math.floor(progress * 3) + i % 2)];
+    const size = progress > 0.7 ? pixel : pixel * 2;
+    ctx.fillRect(px, py, size, size);
+  }
+  if (progress < 0.55) {
+    const size = Math.max(pixel, Math.round(radius * (1 - progress) / pixel / 2) * pixel);
+    ctx.fillStyle = pickup ? "#d5f8ff" : "#fff2ae";
+    ctx.fillRect(x - size / 2, y - pixel / 2, size, pixel);
+    ctx.fillRect(x - pixel / 2, y - size / 2, pixel, size);
+  }
+}
+
+function drawSuperShot(ctx: CanvasRenderingContext2D, x: number, y: number, vx: number, vy: number) {
+  ctx.save();
+  ctx.translate(Math.round(x), Math.round(y));
+  ctx.rotate(Math.atan2(vy, vx) + Math.PI / 2);
+  ctx.fillStyle = "#8439e6";
+  ctx.fillRect(-10, -13, 20, 30);
+  ctx.fillRect(-6, -20, 12, 40);
+  ctx.fillStyle = "#d581ff";
+  ctx.fillRect(-7, -13, 14, 27);
+  ctx.fillStyle = "#f8d8ff";
+  ctx.fillRect(-3, -16, 6, 27);
+  ctx.restore();
+}
+
+function drawBombEffect(ctx: CanvasRenderingContext2D, remaining: number) {
+  const elapsed = 1.8 - remaining;
+  if (elapsed < 0.7) {
+    const y = HEIGHT + 260 - elapsed / 0.7 * (HEIGHT + 520);
+    ctx.save();
+    ctx.translate(WIDTH / 2, y);
+    ctx.fillStyle = "#101b20a8";
+    const wing = [[0,-160],[42,-55],[260,38],[260,65],[150,28],[116,64],[70,38],[38,76],[0,48],[-38,76],[-70,38],[-116,64],[-150,28],[-260,65],[-260,38],[-42,-55]];
+    ctx.beginPath();
+    wing.forEach(([x, py], i) => { if (i === 0) ctx.moveTo(x, py); else ctx.lineTo(x, py); });
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  } else {
+    const age = elapsed - 0.7;
+    const progress = Math.min(1, age / 1.1);
+    ctx.fillStyle = `rgba(255, 225, 157, ${Math.max(0, 0.7 - progress * 1.7)})`;
+    ctx.fillRect(0, 0, WIDTH, HEIGHT);
+    for (let i = 0; i < 16; i++) {
+      const x = 55 + ((i * 197) % (WIDTH - 90));
+      const y = 70 + ((i * 283) % (HEIGHT - 140));
+      const localAge = age - (i % 4) * 0.075;
+      if (localAge >= 0 && localAge < 0.8) drawExplosion(ctx, x, y, localAge / 2, 100 + (i % 3) * 30);
+    }
+  }
+}
+
+export default function FlymanGame() {
+  const { user, loading: authLoading } = useAuth();
+  const authUserId = user?.id ?? null;
+  const userId = canSaveScore(user) ? user!.id : null;
+  const run = useRef<{ id: string; userId: string | null } | null>(null);
+  const saveAttempted = useRef(false);
+  const [saveStatus, setSaveStatus] = useState<SaveStatus>("idle");
+  const [result, setResult] = useState<RunResult | null>(null);
+  const [endedEarly, setEndedEarly] = useState(false);
+  const [records, setRecords] = useState<MyRecords | null>(null);
+  const [playedSignedIn, setPlayedSignedIn] = useState(false);
+  const saving = useRef(false);
+  const [dashboardOpen, setDashboardOpen] = useState(false);
+  const [patchNotesOpen, setPatchNotesOpen] = useState(false);
+  const [mode, setMode] = useState<Mode>("start");
+  const [guideOpen, setGuideOpen] = useState(false);
+  const [homeSettings, setHomeSettings] = useState(false);
+  const [score, setScore] = useState(0);
+  const [health, setHealth] = useState(MAX_HEALTH);
+  const [bombs, setBombs] = useState(3);
+  const [stage, setStage] = useState(1);
+  const [freeMode, setFreeMode] = useState(false);
+  const [bossActive, setBossActive] = useState(false);
+  const [victory, setVictory] = useState(false);
+  const bossGauge = useRef<HTMLDivElement>(null);
+  const [lightning, setLightning] = useState(0);
+  const [slowed, setSlowed] = useState(false);
+  const [poisoned, setPoisoned] = useState(false);
+  const [superSeconds, setSuperSeconds] = useState(0);
+  const [powerSeconds, setPowerSeconds] = useState(0);
+  const superActive = superSeconds > 0;
+  const [loadout, setLoadout] = useState<Loadout>(INITIAL_LOADOUT);
+  const [preferences, setPreferences] = useState<Preferences>(DEFAULT_PREFERENCES);
+  const preferencesRef = useRef(DEFAULT_PREFERENCES);
+  const audioRef = useRef<HTMLAudioElement>(null);
+  const titleAudioRef = useRef<HTMLAudioElement>(null);
+  const lastAuthUser = useRef<string | null>(null);
+  const [spaceTransition, setSpaceTransition] = useState(false);
+  const superTrack = useRef(false);
+  const normalTrackTime = useRef(0);
+  const audioGraph = useRef<{ context: AudioContext; gain: GainNode } | null>(null);
+  const boomBuffer = useRef<AudioBuffer | null>(null);
+  const boomSources = useRef<AudioBufferSourceNode[]>([]);
+  const boomTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const boomAudio = useRef<HTMLAudioElement[]>([]);
+  const soundBuffers = useRef<Partial<Record<SoundEvent, AudioBuffer>>>({});
+  const soundSources = useRef<AudioBufferSourceNode[]>([]);
+  const soundAudio = useRef<HTMLAudioElement[]>([]);
+  const soundsLoaded = useRef(false);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const superGauge = useRef<HTMLDivElement>(null);
+  const powerGauge = useRef<HTMLDivElement>(null);
+  const world = useRef(freshWorld());
+  const keys = useRef(new Set<string>());
+  const dragging = useRef<number | null>(null);
+  const lastDragPosition = useRef<{ x: number; y: number } | null>(null);
+  const sprites = useRef<Record<string, HTMLImageElement>>({});
+
+  useEffect(() => {
+    if (authLoading) return;
+    const id = authUserId;
+    const signedIn = !!id && lastAuthUser.current !== id;
+    if (!signedIn) { lastAuthUser.current = id; return; }
+    let timer: ReturnType<typeof setTimeout>;
+    const frame = requestAnimationFrame(() => {
+      lastAuthUser.current = id;
+      setSpaceTransition(true);
+      timer = setTimeout(() => setSpaceTransition(false), 1000);
+    });
+    return () => { cancelAnimationFrame(frame); clearTimeout(timer); };
+  }, [authLoading, authUserId]);
+
+  useEffect(() => {
+    const audio = titleAudioRef.current;
+    if (!audio) return;
+    if (mode !== "start") { audio.pause(); return; }
+    audio.volume = preferencesRef.current.volume / 5 * 0.8;
+    const playTitle = () => {
+      if (audio.paused && !document.hidden) void audio.play().catch(() => {});
+    };
+    const onVisible = () => { if (!document.hidden) playTitle(); };
+    playTitle();
+    // 로그인 복귀와 페이지 복원 시 재시도하고, 자동 재생 차단 시 사용자 입력을 기다립니다.
+    audio.addEventListener("canplay", playTitle);
+    window.addEventListener("pageshow", playTitle);
+    window.addEventListener("focus", playTitle);
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("pointerdown", playTitle);
+    window.addEventListener("click", playTitle);
+    window.addEventListener("touchend", playTitle);
+    window.addEventListener("keydown", playTitle);
+    return () => {
+      audio.removeEventListener("canplay", playTitle);
+      window.removeEventListener("pageshow", playTitle);
+      window.removeEventListener("focus", playTitle);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("pointerdown", playTitle);
+      window.removeEventListener("click", playTitle);
+      window.removeEventListener("touchend", playTitle);
+      window.removeEventListener("keydown", playTitle);
+      audio.pause();
+    };
+  }, [mode]);
+
+  useEffect(() => {
+    const images: Record<string, HTMLImageElement> = {};
+    for (const id of spriteNames) {
+      const image = new window.Image();
+      image.src = `/game/pixel/${id}.png`;
+      images[id] = image;
+    }
+    for (const map of ["jungle", "desert", "coast", "city", "fairy", "inferno"]) {
+      const image = new window.Image();
+      image.src = `/game/pixel/${map}.png`;
+    }
+    sprites.current = images;
+  }, []);
+
+  useEffect(() => {
+    try {
+      const current = localStorage.getItem(PREFERENCES_KEY);
+      const saved = JSON.parse(current || localStorage.getItem("flyman-preferences") || "null");
+      const maxLevel = current ? 5 : 4;
+      if (saved && (saved.theme === "dark" || saved.theme === "light") &&
+          Number.isInteger(saved.volume) && saved.volume >= 0 && saved.volume <= maxLevel) {
+        const convert = (level: number) => current ? level : Math.round(level * 1.25);
+        const sfxVolume = Number.isInteger(saved.sfxVolume) && saved.sfxVolume >= 0 && saved.sfxVolume <= maxLevel
+          ? convert(saved.sfxVolume) : DEFAULT_PREFERENCES.sfxVolume;
+        const next: Preferences = { theme: saved.theme, volume: convert(saved.volume), sfxVolume };
+        preferencesRef.current = next;
+        if (titleAudioRef.current) titleAudioRef.current.volume = next.volume / 5 * 0.8;
+        const frame = requestAnimationFrame(() => setPreferences(next));
+        return () => cancelAnimationFrame(frame);
+      }
+    } catch { /* 저장소를 사용할 수 없으면 기본 설정을 유지합니다. */ }
+  }, []);
+
+  const updatePreferences = (next: Preferences) => {
+    preferencesRef.current = next;
+    setPreferences(next);
+    if (titleAudioRef.current) titleAudioRef.current.volume = next.volume / 5 * 0.8;
+    const volume = next.volume / 5 * 0.8 * (superTrack.current ? 0.8 : 1);
+    if (audioGraph.current) audioGraph.current.gain.gain.value = volume;
+    else if (audioRef.current) audioRef.current.volume = volume;
+    try { localStorage.setItem(PREFERENCES_KEY, JSON.stringify(next)); } catch { /* 저장소 제한 */ }
+  };
+
+  const changeTrack = useCallback((superMode: boolean, play = true) => {
+    const audio = audioRef.current;
+    if (!audio || superTrack.current === superMode) return;
+    if (superMode) normalTrackTime.current = audio.currentTime;
+    superTrack.current = superMode;
+    const volume = preferencesRef.current.volume / 5 * 0.8 * (superMode ? 0.8 : 1);
+    if (audioGraph.current) audioGraph.current.gain.gain.value = volume;
+    else audio.volume = volume;
+    const seek = superMode ? 60 : normalTrackTime.current;
+    audio.onloadedmetadata = () => {
+      audio.currentTime = Number.isFinite(audio.duration) ? Math.min(seek, Math.max(0, audio.duration - 0.1)) : seek;
+      audio.onloadedmetadata = null;
+    };
+    audio.src = superMode ? "/audio/super-mode.mp3" : "/audio/flyman-bgm.mp3";
+    if (play) void audio.play().catch(() => {});
+  }, []);
+
+  const playMusic = useCallback((restart: boolean) => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    if (!audioGraph.current) {
+      try {
+        const AudioContextClass = window.AudioContext ||
+          (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+        if (AudioContextClass) {
+          const context = new AudioContextClass();
+          const gain = context.createGain();
+          const source = context.createMediaElementSource(audio);
+          source.connect(gain);
+          gain.connect(context.destination);
+          audio.volume = 1;
+          audioGraph.current = { context, gain };
+        }
+      } catch { /* 웹 오디오 미지원 환경은 기본 오디오 음량을 사용합니다. */ }
+    }
+    if (audioGraph.current) {
+      audioGraph.current.gain.gain.value = preferencesRef.current.volume / 5 * 0.8 * (superTrack.current ? 0.8 : 1);
+      void audioGraph.current.context.resume().catch(() => {});
+      const context = audioGraph.current.context;
+      if (!soundsLoaded.current) {
+        soundsLoaded.current = true;
+        const files = [
+          fetch("/audio/distant-boom.wav").then(response => response.arrayBuffer())
+            .then(data => context.decodeAudioData(data)).then(buffer => { boomBuffer.current = buffer; }),
+          fetch("/audio/laser-shot.wav").then(response => response.arrayBuffer())
+            .then(data => context.decodeAudioData(data)).then(buffer => { soundBuffers.current.shot = buffer; }),
+          fetch("/audio/enemy-die.wav").then(response => response.arrayBuffer())
+            .then(data => context.decodeAudioData(data)).then(buffer => { soundBuffers.current.enemyDie = buffer; }),
+        ];
+        void Promise.allSettled(files);
+      }
+    } else audio.volume = preferencesRef.current.volume / 5 * 0.8 * (superTrack.current ? 0.8 : 1);
+    if (restart) audio.currentTime = 0;
+    void audio.play().catch(() => { /* 브라우저가 재생을 차단할 수 있습니다. */ });
+  }, []);
+
+  const playSound = useCallback((kind: SoundEvent, overlapScale = 1) => {
+    const level = preferencesRef.current.sfxVolume / 5;
+    if (level <= 0) return;
+    const base = kind === "shot" ? 0.64 : 0.765 * 1.1;
+    const context = audioGraph.current?.context;
+    const buffer = soundBuffers.current[kind];
+    if (context && buffer) {
+      const source = context.createBufferSource();
+      const gain = context.createGain();
+      source.buffer = buffer;
+      gain.gain.value = base * level * overlapScale;
+      source.connect(gain).connect(context.destination);
+      source.onended = () => {
+        source.disconnect();
+        gain.disconnect();
+        soundSources.current = soundSources.current.filter(item => item !== source);
+      };
+      source.start();
+      soundSources.current.push(source);
+      return;
+    }
+    const audio = new Audio(kind === "shot" ? "/audio/laser-shot.wav" : "/audio/enemy-die.wav");
+    audio.volume = base * level * overlapScale;
+    audio.onended = () => {
+      soundAudio.current = soundAudio.current.filter(item => item !== audio);
+    };
+    soundAudio.current.push(audio);
+    void audio.play().catch(() => {});
+  }, []);
+
+  const stopSounds = useCallback(() => {
+    soundSources.current.forEach(source => { try { source.stop(); } catch { /* 재생 종료 */ } });
+    soundSources.current = [];
+    soundAudio.current.forEach(audio => audio.pause());
+    soundAudio.current = [];
+  }, []);
+
+  const stopBoom = useCallback(() => {
+    boomTimers.current.forEach(clearTimeout);
+    boomTimers.current = [];
+    boomSources.current.forEach(source => { try { source.stop(); } catch { /* 재생 종료 */ } });
+    boomSources.current = [];
+    boomAudio.current.forEach(audio => audio.pause());
+    boomAudio.current = [];
+  }, []);
+
+  useEffect(() => {
+    if (mode !== "playing" || stage !== 4 || superActive) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const sounds: AudioBufferSourceNode[] = [];
+    const strike = () => {
+      setLightning(n => n + 1);
+      const context = audioGraph.current?.context;
+      if (context && preferencesRef.current.sfxVolume > 0) {
+        const length = Math.floor(context.sampleRate * 1.6);
+        const buffer = context.createBuffer(1, length, context.sampleRate);
+        const samples = buffer.getChannelData(0);
+        for (let i = 0; i < length; i++) samples[i] = (Math.random() * 2 - 1) * (1 - i / length) ** 2;
+        const source = context.createBufferSource();
+        const filter = context.createBiquadFilter();
+        const gain = context.createGain();
+        filter.type = "lowpass";
+        filter.frequency.value = 180;
+        gain.gain.value = 0.35 * preferencesRef.current.sfxVolume / 5;
+        source.buffer = buffer;
+        source.connect(filter).connect(gain).connect(context.destination);
+        source.onended = () => { source.disconnect(); filter.disconnect(); gain.disconnect(); };
+        source.start();
+        sounds.push(source);
+      }
+      timer = setTimeout(strike, 7000 + Math.random() * 7000);
+    };
+    timer = setTimeout(strike, 1800);
+    return () => {
+      clearTimeout(timer);
+      sounds.forEach(source => { try { source.stop(); } catch { /* 재생 종료 */ } });
+    };
+  }, [mode, stage, superActive]);
+
+  const detonate = useCallback(() => {
+    if (mode !== "playing" || !activateBomb(world.current)) return;
+    setBombs(world.current.bombs);
+    stopBoom();
+    const delays = [0.7, 0.9, 1.12, 1.38];
+    const context = audioGraph.current?.context;
+    if (context && boomBuffer.current) {
+      const gain = context.createGain();
+      gain.gain.value = 0.5 * preferencesRef.current.sfxVolume / 5;
+      gain.connect(context.destination);
+      delays.forEach((delay, index) => {
+        const source = context.createBufferSource();
+        source.buffer = boomBuffer.current;
+        source.connect(gain);
+        source.start(context.currentTime + delay);
+        source.onended = () => {
+          source.disconnect();
+          if (index === delays.length - 1) gain.disconnect();
+        };
+        boomSources.current.push(source);
+      });
+    } else {
+      boomTimers.current = delays.map(delay => setTimeout(() => {
+        const audio = new Audio("/audio/distant-boom.wav");
+        audio.volume = 0.5 * preferencesRef.current.sfxVolume / 5;
+        boomAudio.current.push(audio);
+        void audio.play().catch(() => {});
+      }, delay * 1000));
+    }
+  }, [mode, stopBoom]);
+
+  useEffect(() => () => {
+    stopBoom();
+    stopSounds();
+    const graph = audioGraph.current;
+    if (graph) {
+      void graph.context.close().catch(() => {});
+      audioGraph.current = null;
+    }
+  }, [stopBoom, stopSounds]);
+
+  const saveScore = useCallback(async () => {
+    const current = run.current;
+    if (!current || !current.userId || current.userId !== user?.id || !result || saving.current) return;
+    saving.current = true;
+    setSaveStatus("saving");
+    try {
+      const response = await fetch("/api/scores", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ run_id: current.id, ...result }),
+      });
+      if (!response.ok) throw new Error("점수 저장 실패");
+      const data = await response.json();
+      if (run.current === current) { setRecords(data.records ?? null); setSaveStatus("saved"); }
+    } catch {
+      if (run.current === current) setSaveStatus("error");
+    } finally { if (run.current === current) saving.current = false; }
+  }, [result, user?.id]);
+
+  useEffect(() => {
+    if (mode === "over" && run.current?.userId && !saveAttempted.current) {
+      saveAttempted.current = true;
+      if (run.current.userId === user?.id) void saveScore();
+      else setSaveStatus("session-error");
+    }
+  }, [mode, user?.id, saveScore]);
+
+  const start = useCallback(() => {
+    titleAudioRef.current?.pause();
+    run.current = { id: crypto.randomUUID(), userId };
+    setPlayedSignedIn(!!userId);
+    saveAttempted.current = false;
+    saving.current = false;
+    setResult(null);
+    setEndedEarly(false);
+    setBossActive(false);
+    setVictory(false);
+    setRecords(null);
+    setSaveStatus("idle");
+    stopBoom();
+    stopSounds();
+    normalTrackTime.current = 0;
+    changeTrack(false, false);
+    world.current = freshWorld();
+    keys.current.clear();
+    dragging.current = null;
+    setScore(0);
+    setHealth(MAX_HEALTH);
+    setBombs(3);
+    setStage(1);
+    setFreeMode(false);
+    setSlowed(false);
+    setPoisoned(false);
+    setSuperSeconds(0);
+    setPowerSeconds(0);
+    setLoadout(INITIAL_LOADOUT);
+    setMode("playing");
+    playMusic(true);
+  }, [changeTrack, playMusic, stopBoom, stopSounds, userId]);
+
+  const pause = useCallback(() => {
+    stopBoom();
+    stopSounds();
+    keys.current.clear();
+    dragging.current = null;
+    audioRef.current?.pause();
+    setMode("paused");
+  }, [stopBoom, stopSounds]);
+
+  const confirmQuit = () => {
+    const w = world.current;
+    setEndedEarly(true);
+    setResult({ score: w.score, stage: w.stage, play_time_seconds: Math.max(1, Math.ceil(w.elapsed)) });
+    setMode("over");
+  };
+
+  const resume = useCallback(() => {
+    setMode("playing");
+    playMusic(false);
+  }, [playMusic]);
+
+  const goHome = () => {
+    stopBoom();
+    stopSounds();
+    audioRef.current?.pause();
+    normalTrackTime.current = 0;
+    changeTrack(false, false);
+    if (audioRef.current) audioRef.current.currentTime = 0;
+    setMode("start");
+  };
+
+  useEffect(() => {
+    if (mode !== "playing") return;
+    const pressedKeys = keys.current;
+    const keydown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") { event.preventDefault(); pause(); return; }
+      if (event.code === "KeyZ") {
+        event.preventDefault();
+        if (!event.repeat) detonate();
+        return;
+      }
+      if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.key)) {
+        event.preventDefault();
+        pressedKeys.add(event.key);
+      }
+    };
+    const keyup = (event: KeyboardEvent) => pressedKeys.delete(event.key);
+    const blur = () => { pressedKeys.clear(); dragging.current = null; };
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext("2d");
+    if (!canvas || !ctx) return;
+    ctx.imageSmoothingEnabled = false;
+    window.addEventListener("keydown", keydown);
+    window.addEventListener("keyup", keyup);
+    window.addEventListener("blur", blur);
+    const visibility = () => { if (document.hidden) pause(); };
+    document.addEventListener("visibilitychange", visibility);
+    let frame = 0;
+    let previous = 0;
+    let lastScore = 0;
+    let lastHealth = MAX_HEALTH;
+    let lastBombs = world.current.bombs;
+    let lastStage = world.current.stage;
+    let lastSlow = false;
+    let lastPoison = false;
+    let lastSuper = 0;
+    let lastPower = 0;
+    let lastLoadout = "";
+    let lastBoss = !!world.current.boss;
+    const draw = (id: string, x: number, y: number, w: number, h: number) => {
+      const image = sprites.current[id];
+      if (image?.complete && image.naturalWidth) {
+        ctx.drawImage(image, Math.round(x - w / 2), Math.round(y - h / 2), w, h);
+      }
+    };
+    const tick = (time: number) => {
+      const dt = previous ? Math.min((time - previous) / 1000, 0.04) : 0;
+      previous = time;
+      const w = world.current;
+      w.soundEvents.length = 0;
+      const input = {
+        dx: Number(pressedKeys.has("ArrowRight")) - Number(pressedKeys.has("ArrowLeft")),
+        dy: Number(pressedKeys.has("ArrowDown")) - Number(pressedKeys.has("ArrowUp")),
+      };
+      let remaining = dt;
+      do {
+        const slice = Math.min(remaining, 1 / 60);
+        stepWorld(w, slice, input);
+        remaining -= slice;
+      } while (remaining > 0);
+      const enemyDeaths = w.soundEvents.filter(event => event === "enemyDie").length;
+      const enemyDeathScale = enemyDeaths > 3 ? Math.sqrt(3 / enemyDeaths) : 1;
+      let playedEnemyDeaths = 0;
+      for (const event of w.soundEvents) {
+        if (event === "enemyDie") {
+          // 한 프레임에 겹쳐 발생한 처치음은 합산 음량이 튀지 않도록 낮춥니다.
+          if (playedEnemyDeaths < 3) playSound(event, enemyDeathScale);
+          playedEnemyDeaths++;
+        } else playSound(event);
+      }
+      w.soundEvents.length = 0;
+      if (w.score !== lastScore) { lastScore = w.score; setScore(w.score); }
+      if (w.health !== lastHealth) { lastHealth = w.health; setHealth(w.health); }
+      if (w.bombs !== lastBombs) { lastBombs = w.bombs; setBombs(w.bombs); }
+      if (w.stage !== lastStage) { lastStage = w.stage; setStage(w.stage); }
+      if (w.freeMode) setFreeMode(true);
+      if (!!w.boss !== lastBoss) { lastBoss = !!w.boss; setBossActive(lastBoss); }
+      if (bossGauge.current && w.boss) bossGauge.current.style.transform = `scaleX(${w.boss.hp / w.boss.maxHp})`;
+      if ((w.slow > 0) !== lastSlow) { lastSlow = w.slow > 0; setSlowed(lastSlow); }
+      if ((w.poison > 0) !== lastPoison) { lastPoison = w.poison > 0; setPoisoned(lastPoison); }
+      const seconds = Math.ceil(w.superTime);
+      const power = Math.ceil(w.powerTime);
+      if (power !== lastPower) { lastPower = power; setPowerSeconds(power); }
+      if (superGauge.current) superGauge.current.style.transform = `scaleX(${w.superTime / SUPER_SECONDS})`;
+      if (powerGauge.current) powerGauge.current.style.transform = `scaleX(${w.powerTime / POWER_SECONDS})`;
+      if (seconds !== lastSuper) {
+        if ((seconds > 0) !== (lastSuper > 0)) changeTrack(seconds > 0);
+        lastSuper = seconds;
+        setSuperSeconds(seconds);
+      }
+      const loadoutKey = `${w.bulletCount},${w.tracking},${w.splash},${w.shield}`;
+      if (loadoutKey !== lastLoadout) {
+        lastLoadout = loadoutKey;
+        setLoadout({ bullet: w.bulletCount, tracking: w.tracking, splash: w.splash, shield: w.shield });
+      }
+
+      ctx.clearRect(0, 0, WIDTH, HEIGHT);
+      for (const bullet of w.bullets) {
+        if (bullet.super) { drawSuperShot(ctx, bullet.x, bullet.y, bullet.vx, bullet.vy); continue; }
+        ctx.save();
+        ctx.translate(Math.round(bullet.x), Math.round(bullet.y));
+        ctx.rotate(Math.atan2(bullet.vy, bullet.vx) + Math.PI / 2);
+        draw("bullet-shot", 0, 0, 12, 24);
+        ctx.restore();
+      }
+      for (const bullet of w.enemyBullets) {
+        if (bullet.kind === "boss" || bullet.kind === "hunter" || bullet.kind === "dust" ||
+          bullet.kind === "slash" || bullet.kind === "drill") {
+          drawBossProjectile(ctx, bullet, w.stage, w.elapsed);
+          continue;
+        }
+        const sprite = bullet.kind === "sting" ? "sting" : bullet.kind === "poison" ? "poison" : "radial";
+        draw(sprite, bullet.x, bullet.y, bullet.kind === "sting" ? 15 : 18,
+          bullet.kind === "sting" ? 22 : 24);
+      }
+      for (const enemy of w.enemies) {
+        const size = (enemy.type === 6 ? 36 : enemy.type === 7 ? 100 : 70) * .85;
+        draw(ENEMIES[enemy.type].id, enemy.x, enemy.y, size, size);
+      }
+      for (const item of w.items) {
+        if (item.kind === "super") {
+          const pulse = (Math.sin(item.age * 7) + 1) / 2;
+          ctx.save();
+          const radius = 32 + pulse * 5;
+          const glow = ctx.createRadialGradient(item.x, item.y, 8, item.x, item.y, radius);
+          glow.addColorStop(0, "#fff4a6bb");
+          glow.addColorStop(0.55, "#ffdc5977");
+          glow.addColorStop(1, "#ffc43800");
+          ctx.fillStyle = glow;
+          ctx.beginPath();
+          for (let i = 0; i <= 40; i++) {
+            const angle = i * Math.PI * 2 / 40;
+            const edge = radius * (0.88 + 0.08 * Math.sin(angle * 5 + item.age * 3) + 0.04 * Math.cos(angle * 9 - item.age * 4));
+            const x = item.x + Math.cos(angle) * edge;
+            const y = item.y + Math.sin(angle) * edge;
+            if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+          }
+          ctx.closePath();
+          ctx.fill();
+          for (let i = 0; i < 6; i++) {
+            const angle = item.age * 2 + i * Math.PI / 3;
+            const distance = 26 + Math.sin(item.age * 4 + i * 2) * 4;
+            ctx.fillStyle = "#fff1a1";
+            ctx.fillRect(item.x + Math.cos(angle) * distance - 2, item.y + Math.sin(angle) * distance - 2, 4, 4);
+          }
+          ctx.restore();
+          draw("super-star", item.x, item.y, 43, 43);
+          continue;
+        }
+        const id = item.kind === "bullet" ? "box-bullet"
+          : item.kind === "missile" ? `box-${itemLetter(item)}`
+          : item.kind === "heart" ? "heal-pack" : item.kind;
+        draw(id, item.x, item.y, 40, 40);
+      }
+      for (const missile of w.missiles) {
+        ctx.save();
+        ctx.translate(Math.round(missile.x), Math.round(missile.y));
+        ctx.rotate(Math.atan2(missile.vy, missile.vx) + Math.PI / 2);
+        draw(missile.kind === "T" ? "tracking" : "splash", 0, 0, 18, 30);
+        ctx.restore();
+      }
+      for (const burst of w.bursts) drawExplosion(ctx, burst.x, burst.y, burst.age, burst.radius, burst.hit, burst.pickup);
+      if (w.superTime > 0) {
+        ctx.save();
+        const glow = ctx.createRadialGradient(w.x, w.y, 20, w.x, w.y, 70);
+        glow.addColorStop(0, "#fff6aabb");
+        glow.addColorStop(0.55, "#ffd64577");
+        glow.addColorStop(1, "#ffdc4500");
+        ctx.fillStyle = glow;
+        ctx.fillRect(w.x - 70, w.y - 70, 140, 140);
+        for (let i = 0; i < 8; i++) {
+          const angle = w.elapsed * 3 + i * Math.PI / 4;
+          ctx.fillStyle = "#fff29a";
+          ctx.fillRect(w.x + Math.cos(angle) * 46 - 2, w.y + Math.sin(angle) * 54 - 2, 5, 5);
+        }
+        ctx.restore();
+      }
+      if (w.shield) draw("shield-ring", w.x, w.y, 92, 112);
+      if (w.invulnerable > 0) {
+        ctx.save();
+        ctx.strokeStyle = `rgba(255, 65, 72, ${0.55 + Math.sin(w.elapsed * 12) * 0.25})`;
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.ellipse(w.x, w.y, 43, 53, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+      ctx.save();
+      if (w.invulnerable > 0) ctx.globalAlpha = Math.sin(w.elapsed * 18) > 0 ? 1 : 0.3;
+      draw("player", w.x, w.y, 70 * .85, 88 * .85);
+      ctx.restore();
+      if (w.boss) drawBoss(ctx, w.boss, w.stage, w.x, w.y, sprites.current[`boss-${w.stage}`]);
+      if (w.bombEffect > 0) drawBombEffect(ctx, w.bombEffect);
+      if (w.health <= 0 || w.victory) {
+        stopBoom();
+        stopSounds();
+        pressedKeys.clear();
+        dragging.current = null;
+        audioRef.current?.pause();
+        setResult({ score: w.score, stage: w.stage, play_time_seconds: Math.max(1, Math.ceil(w.elapsed)) });
+        setVictory(w.victory);
+        setMode("over");
+        return;
+      }
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("keydown", keydown);
+      window.removeEventListener("keyup", keyup);
+      window.removeEventListener("blur", blur);
+      document.removeEventListener("visibilitychange", visibility);
+      pressedKeys.clear();
+    };
+  }, [mode, pause, detonate, stopBoom, stopSounds, playSound, changeTrack]);
+
+  function position(event: React.PointerEvent<HTMLCanvasElement>) {
+    const rect = event.currentTarget.getBoundingClientRect();
+    return { x: (event.clientX - rect.left) / rect.width * WIDTH,
+      y: (event.clientY - rect.top) / rect.height * HEIGHT };
+  }
+
+  return (
+    <main className={`arcade-shell theme-${preferences.theme}`}>
+      <audio ref={audioRef} src="/audio/flyman-bgm.mp3" loop preload="none" />
+      <audio ref={titleAudioRef} src="/audio/main-title.mp3" autoPlay loop preload="auto" />
+      <section className={`game-stage ${mode === "start" ? "title-stage" : "play-stage"} ${mode === "playing" ? "" : "is-paused"}` } data-stage={mode === "start" ? 1 : stage} aria-label="플라이맨 엑스 게임 화면">
+        {(freeMode && mode !== "start" ? [6, 7] : stage > 1 && mode !== "start" ? [stage - 1, stage] : [1]).map(map =>
+          <div key={map} className={`terrain-map ${((freeMode && map === 7) || (map === stage && stage > 1 && !freeMode)) && mode !== "start" ? "terrain-fade-in" : ""}`}
+            data-map={map} aria-hidden="true"><div className="terrain" /></div>)}
+        <div className={`super-terrain ${superSeconds > 0 && mode !== "start" ? "is-active" : ""}`} aria-hidden="true"><div className="terrain" /></div>
+        {mode === "start" && spaceTransition && <div className="title-space-transition" aria-hidden="true"><div className="terrain" /></div>}
+        {mode !== "start" && stage === 4 && !superActive && lightning > 0 && <div className="lightning-effect" key={lightning} aria-hidden="true">
+          <svg viewBox="0 0 100 160" preserveAspectRatio="none"><path d="M65 0 28 70 47 70 16 145 79 52 55 52 85 0Z" fill="#d5eeff" /></svg>
+        </div>}
+        {mode === "start" ? <>
+          <div className="title-content">
+            <h1 className="pixel-title">
+              <span className="sr-only">FLYMAN X</span>
+              <Image src="/game/pixel/title.png" alt="" width={49} height={11} priority unoptimized />
+            </h1>
+            <Image className="title-plane" src="/game/pixel/player.png" alt="플라이맨 전투기" width={32} height={40} priority unoptimized />
+            <div className="title-actions">
+              <button className="start-button" type="button" disabled={authLoading} onClick={start}>게임 플레이</button>
+              <button className="guide-button" type="button" onClick={() => setGuideOpen(true)}>게임 가이드</button>
+              <button className="guide-button" type="button" onClick={() => setHomeSettings(true)}>환경설정</button>
+              <AccountMenu />
+            </div>
+          </div>
+          <button className="dashboard-tab" type="button" onClick={() => setDashboardOpen(true)} aria-label="대시보드 열기">
+            <TrophyIcon /><span>대시보드</span>
+          </button>
+          <button className="dashboard-tab patch-notes-tab" type="button" onClick={() => setPatchNotesOpen(true)} aria-label="패치노트 열기">
+            <PatchNoteIcon /><span>패치노트</span>
+          </button>
+          <footer className="title-footer">
+            <span>FLYMAN X Ver.1</span>
+            <span>Copyright &amp; Powered by Semin Kim</span>
+          </footer>
+        </> : <>
+          <div className="stage-hud">
+            <button className="hud-pause" type="button" onClick={pause} disabled={mode !== "playing"} aria-label="일시정지">Ⅱ</button>
+            <div className={hudStyles.scoreArea}>
+              <div className={`hud-score ${hudStyles.scoreBox}`}><span>Score</span><strong>{String(score).padStart(6, "0")}</strong></div>
+              <LoadoutDisplay loadout={loadout} />
+            </div>
+          <div className={hudStyles.center}>
+            <div className="stage-indicator">{freeMode ? "자유 모드 · 우주" : `스테이지 ${stage} · ${STAGES[stage - 1]}`}</div>
+            {bossActive && <div className="boss-hud">
+              <span>{BOSSES[stage - 1].name}</span>
+              <div className="boss-track" role="progressbar" aria-label="보스 체력">
+                <div ref={bossGauge} className="boss-fill" />
+              </div>
+            </div>}
+            <div className="hud-status" aria-live="polite">
+              {superSeconds > 0 && <div className="super-status" role="progressbar" aria-label="슈퍼모드 남은 시간"
+                aria-valuemin={0} aria-valuemax={SUPER_SECONDS} aria-valuenow={superSeconds}>
+                <span>슈퍼모드</span><div className="super-gauge"><div ref={superGauge} /></div>
+              </div>}
+              {slowed && <div className="slow-indicator">연사 속도 감소</div>}
+              {poisoned && <div className="poison-indicator">독 피해</div>}
+              {powerSeconds > 0 && <div className="super-status power-status" role="progressbar" aria-label="공격력 증폭 남은 시간"
+                aria-valuemin={0} aria-valuemax={POWER_SECONDS} aria-valuenow={powerSeconds}>
+                <span>공격력 ×2</span><div className="super-gauge power-gauge"><div ref={powerGauge} /></div>
+              </div>}
+            </div>
+          </div>
+          </div>
+          {(stage > 1 || freeMode) && <div className="stage-announcement" key={freeMode ? "space" : stage} aria-live="polite">
+            {freeMode ? "자유 모드" : `스테이지 ${stage}`}<strong>{freeMode ? "우주" : STAGES[stage - 1]}</strong>
+          </div>}
+          <canvas ref={canvasRef} width={WIDTH} height={HEIGHT} className="game-canvas"
+            aria-label="방향키로 전투기를 조종하거나 전투기를 드래그하세요"
+            onPointerDown={(event) => {
+              if (mode !== "playing") return;
+              const p = position(event);
+              const w = world.current;
+              if (Math.hypot(p.x - w.x, p.y - w.y) > 65) return;
+              dragging.current = event.pointerId;
+              lastDragPosition.current = p;
+              event.currentTarget.setPointerCapture(event.pointerId);
+            }}
+            onPointerMove={(event) => {
+              if (dragging.current !== event.pointerId) return;
+              const p = position(event);
+              const w = world.current;
+              const previous = lastDragPosition.current;
+              if (previous) {
+                const multiplier = w.superTime > 0 ? SUPER_MOVE_MULTIPLIER : 1;
+                w.x = clamp(w.x + (p.x - previous.x) * multiplier, 38, WIDTH - 38);
+                w.y = clamp(w.y + (p.y - previous.y) * multiplier, 145, HEIGHT - 48);
+              } else {
+                w.x = clamp(p.x, 38, WIDTH - 38);
+                w.y = clamp(p.y, 145, HEIGHT - 48);
+              }
+              lastDragPosition.current = p;
+            }}
+            onPointerUp={() => { dragging.current = null; }}
+            onPointerCancel={() => { dragging.current = null; }}
+            onLostPointerCapture={() => { dragging.current = null; }}
+          />
+          <div className="health-display" aria-label={`플레이어 체력 ${health} / ${MAX_HEALTH}`}>
+            {Array.from({ length: MAX_HEALTH }, (_, i) =>
+              <Image key={i} src="/game/pixel/heart.png" alt="" width={24} height={24} unoptimized
+                className={i >= Math.ceil(health) ? "health-lost" : i >= Math.floor(health) && health % 1 !== 0 ? "health-half" : ""} />)}
+          </div>
+          <button className="bomb-control" type="button" onClick={detonate} disabled={mode !== "playing" || bombs === 0}
+            aria-label={`봄버 사용, 남은 봄버 ${bombs} / ${MAX_BOMBS}개`} title="봄버 사용 (Z)">
+            <span className="bomb-icons" aria-hidden="true">
+              {Array.from({ length: MAX_BOMBS }, (_, order) => {
+                const slot = MAX_BOMBS - order - 1;
+                return <Image key={slot} src="/game/pixel/bomb.png" alt="" width={24} height={24}
+                  unoptimized className={slot >= bombs ? "health-lost" : ""} />;
+              })}
+            </span>
+          </button>
+          {mode === "over" && result && <GameResult result={result} signedIn={playedSignedIn} endedEarly={endedEarly} victory={victory}
+            status={saveStatus} records={records} retry={() => void saveScore()} restart={start} home={goHome} />}
+        </>}
+      </section>
+      {guideOpen && <GameDialog title="게임 가이드" onClose={() => setGuideOpen(false)}>
+        <GameGuide />
+      </GameDialog>}
+      {dashboardOpen && <GameDialog title="대시보드" onClose={() => setDashboardOpen(false)}>
+        <Dashboard key={user?.id ?? "guest"} />
+      </GameDialog>}
+      {patchNotesOpen && <GameDialog title="패치노트" onClose={() => setPatchNotesOpen(false)}>
+        <PatchNotes />
+      </GameDialog>}
+      {mode === "paused" && <GameDialog key="pause" title="일시정지" onClose={resume}>
+        <div className="dialog-actions">
+          <button onClick={goHome}>메인 화면으로</button>
+          <button onClick={() => setMode("confirm-quit")}>그만하기</button>
+          <button onClick={start}>다시하기</button>
+          <button onClick={() => setMode("settings")}>환경설정</button>
+        </div>
+      </GameDialog>}
+      {mode === "confirm-quit" && <GameDialog key="quit" title="정말 그만하시겠습니까?"
+        onClose={() => setMode("paused")}>
+        <div className="quit-actions">
+          <button className="quit-yes" onClick={confirmQuit}>네</button>
+          <button className="quit-no" onClick={() => setMode("paused")}>아니오</button>
+        </div>
+      </GameDialog>}
+      {(mode === "settings" || homeSettings) && <GameDialog key="settings" title="환경설정"
+        onClose={() => homeSettings ? setHomeSettings(false) : setMode("paused")}>
+        <div className="settings-group">
+          <h3>화면 모드</h3>
+          <div className="settings-options">
+            {(["dark", "light"] as const).map(theme => <button key={theme}
+              aria-pressed={preferences.theme === theme}
+              onClick={() => updatePreferences({ ...preferences, theme })}>
+              {theme === "dark" ? "다크 모드" : "라이트 모드"}
+            </button>)}
+          </div>
+        </div>
+        <VolumeControl label="배경음악 음량" value={preferences.volume}
+          onChange={volume => updatePreferences({ ...preferences, volume })} />
+        <VolumeControl label="효과음 음량" value={preferences.sfxVolume}
+          onChange={sfxVolume => updatePreferences({ ...preferences, sfxVolume })} />
+        <button className="settings-back" onClick={() => homeSettings ? setHomeSettings(false) : setMode("paused")}>돌아가기</button>
+      </GameDialog>}
+    </main>
+  );
+}
