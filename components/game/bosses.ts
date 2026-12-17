@@ -1,12 +1,12 @@
 import type { World } from "./flyman-engine";
 
 export const BOSSES = [
-  { name: "와스퍼", hp: 11000, score: 10000 },
-  { name: "엠퍼러", hp: 22000, score: 25000 },
-  { name: "트릴로보", hp: 33000, score: 50000 },
-  { name: "드라고", hp: 49500, score: 100000 },
-  { name: "팅커맨", hp: 82500, score: 200000 },
-  { name: "데빌몬", hp: 220000, score: 500000 },
+  { name: "와스퍼", hp: 16500, score: 10000 },
+  { name: "엠퍼러", hp: 33000, score: 25000 },
+  { name: "트릴로보", hp: 49500, score: 50000 },
+  { name: "드라고", hp: 74250, score: 100000 },
+  { name: "팅커맨", hp: 123750, score: 200000 },
+  { name: "데빌몬", hp: 330000, score: 500000 },
 ] as const;
 export const BOSS_SCALE = 1.2 * 1.1;
 export const BOSS_ATTACK_RANGE_SCALE = 1.05;
@@ -15,6 +15,7 @@ type Hazard = {
   kind: "line" | "circle" | "ring" | "arc" | "dark" | "dust" | "dash";
   x: number; y: number; angle: number; width: number; length: number;
   warn: number; time: number; tick: number; damage: number; spin: number;
+  sweep?: { duration: number; baseLength: number; radii: number[] };
 };
 export type Boss = {
   x: number; y: number; hp: number; maxHp: number; age: number; stage: number;
@@ -35,9 +36,9 @@ function hazard(b: Boss, kind: Hazard["kind"], x: number, y: number, angle: numb
     length: length * BOSS_ATTACK_RANGE_SCALE, warn, time, damage, spin, tick: 0 });
 }
 
-function radial(w: World, x: number, y: number, angle: number, speed: number, kind: "boss" | "hunter" | "dust" | "drill" | "slash" = "boss") {
+function radial(w: World, x: number, y: number, angle: number, speed: number, kind: "boss" | "hunter" | "dust" | "drill" | "slash" = "boss", sizeScale = 1) {
   w.enemyBullets.push({ x, y, vx: Math.sin(angle) * speed, vy: Math.cos(angle) * speed,
-    kind, damage: w.stage === 6 ? 1.2 : 1, hp: kind === "hunter" ? 50 : undefined, life: kind === "drill" ? 1.2 : undefined });
+    kind, sizeScale, damage: w.stage === 6 ? 1.2 : 1, hp: kind === "hunter" ? 150 : undefined, life: kind === "drill" ? 1.2 : undefined });
 }
 
 export function explodeBossProjectile(w: World, x: number, y: number) {
@@ -71,7 +72,7 @@ export function stepBoss(w: World, dt: number, random: () => number, spawnBee: S
       if (w.stage === 6 && b.pattern === 0) b.pattern = Math.floor(random() * 3);
       b.elapsed = 0; b.next = 0; b.dashHit = false;
       b.timer = b.source === 1 ? [2.2, 8, 1.4][b.pattern]
-        : b.source === 2 ? [2.5, 10, 4][b.pattern]
+        : b.source === 2 ? [2.5, 10, 5.2][b.pattern]
         : b.source === 3 ? [3.6, 5, 3.5][b.pattern]
         : b.source === 4 ? [3, 7.5, 2.5][b.pattern]
         : b.source === 5 ? [5.6, 4, 4][b.pattern]
@@ -84,11 +85,11 @@ export function stepBoss(w: World, dt: number, random: () => number, spawnBee: S
     const t = b.elapsed;
     const power = w.stage === 6 ? 1.2 : 1;
     if (b.source === 1) {
-      if (b.pattern === 0 && b.next < 3 && t >= .4 + b.next * .42) {
-        for (const a of [-.48, -.16, .16, .48]) radial(w, b.x, b.y + 60, a, 340);
+      if (b.pattern === 0 && b.next < 5 && t >= .4 + b.next * .4) {
+        for (const a of [-.65, -.325, 0, .325, .65]) radial(w, b.x, b.y + 60, a, 340, "boss", 1.65);
         b.next++;
       } else if (b.pattern === 1 && b.next === 0) {
-        hazard(b, "line", b.x, b.y + 55, 0, 58, 1250, 1, 6, power); b.next++;
+        hazard(b, "line", b.x, b.y + 55, 0, 58 * 1.2, 1250, 1, 6, power); b.next++;
       } else if (b.pattern === 2 && b.next === 0) {
         for (let i = 0; i < 5; i++) spawnBee(b.x + (i - 2) * 48, b.y + 70);
         b.next++;
@@ -101,8 +102,10 @@ export function stepBoss(w: World, dt: number, random: () => number, spawnBee: S
         hazard(b, "line", b.x + 100, b.y, -.58, 25, 1150, 2, 6, power, .12);
         hazard(b, "line", b.x - 100, b.y, .58, 25, 1150, 3, 6, power, -.12);
         hazard(b, "line", b.x + 100, b.y, -.58, 25, 1150, 3, 6, power, .12); b.next++;
-      } else if (b.pattern === 2 && b.next < 5 && t >= b.next * .7) {
-        hazard(b, "arc", b.x, b.y + 70, -1.1, 24, (115 + b.next * 8) * 3.5, 1, .4, power, 5.5);
+      } else if (b.pattern === 2 && b.next === 0) {
+        hazard(b, "arc", b.x + 12, b.y - 40, -1.1, 24, 131 * 3.5 * 1.25, .75, 3.2, power);
+        const h = b.hazards[b.hazards.length - 1];
+        h.sweep = { duration: 3.2, baseLength: h.length, radii: Array.from({ length: 6 }, () => .8 + random() * .4) };
         b.next++;
       }
     } else if (b.source === 3) {
@@ -151,8 +154,19 @@ export function stepBoss(w: World, dt: number, random: () => number, spawnBee: S
     hit(1); b.dashHit = true;
   }
   for (const h of b.hazards) {
+    if (h.sweep) { h.x = b.x + 12; h.y = b.y - 40; }
     if (h.warn > 0) { h.warn -= dt; continue; }
     h.time -= dt; h.angle += h.spin * dt; h.tick -= dt;
+    if (h.sweep) {
+      const progress = Math.min(1, Math.max(0, 1 - h.time / h.sweep.duration));
+      const stroke = Math.min(4, Math.floor(progress * 5));
+      const local = Math.min(1, progress * 5 - stroke);
+      const eased = (1 - Math.cos(local * Math.PI)) / 2;
+      h.angle = (stroke % 2 === 0 ? -1.1 : 1.1) + (stroke % 2 === 0 ? 2.2 : -2.2) * eased;
+      const radiusBlend = local * local * (3 - 2 * local);
+      h.length = h.sweep.baseLength * (h.sweep.radii[stroke] +
+        (h.sweep.radii[stroke + 1] - h.sweep.radii[stroke]) * radiusBlend);
+    }
     if (h.tick > 0 || h.kind === "dark") continue;
     let inside = false;
     if (h.kind === "circle") inside = Math.hypot(w.x - h.x, w.y - h.y) < h.width;
@@ -161,7 +175,7 @@ export function stepBoss(w: World, dt: number, random: () => number, spawnBee: S
       const dx = w.x - h.x, dy = w.y - h.y;
       const angle = Math.atan2(dx, dy) - h.angle;
       const wrapped = Math.atan2(Math.sin(angle), Math.cos(angle));
-      inside = Math.abs(Math.hypot(dx, dy) - h.length) < h.width && Math.abs(wrapped) < .7;
+      inside = Math.hypot(dx, dy) <= h.length + h.width / 2 && Math.abs(wrapped) < .7;
     }
     if (h.kind === "line") {
       const dx = w.x - h.x, dy = w.y - h.y;
@@ -179,7 +193,7 @@ export function bossDamage(w: World, damage: number, x: number, y: number) {
   if (!b || b.hp <= 0) return false;
   void x; void y;
   const protectedOutside = b.shield && Math.hypot(w.x - b.x, w.y - b.y) > 150 * 1.1;
-  b.hp = Math.max(0, b.hp - damage * (protectedOutside ? .75 : 1));
+  b.hp = Math.max(0, b.hp - damage * (protectedOutside ? .65 : 1));
   return true;
 }
 

@@ -203,42 +203,55 @@ function charge(ctx: CanvasRenderingContext2D, x: number, y: number, stage: numb
 
 function sweepingArc(ctx: CanvasRenderingContext2D, h: Hazard, stage: number) {
   const [edge, mid, hot, bright, core] = colors[stage - 1];
-  if (h.warn > 0) {
-    ctx.fillStyle = "rgba(238, 47, 53, .28)";
-    ctx.beginPath();
-    const outer = h.length + h.width, inner = Math.max(0, h.length - h.width);
-    for (let i = 0; i <= 28; i++) {
-      const a = h.angle - .7 + i / 28 * (1.4 + Math.max(0, h.spin * h.time));
-      const x = h.x + Math.sin(a) * outer, y = h.y + Math.cos(a) * outer;
-      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  const outer = h.length + h.width / 2;
+  const textureOuter = (h.sweep?.baseLength ?? h.length) + h.width / 2;
+  // 몸통에서 독침 끝까지 이어지는 부채꼴을 같은 좌표로 예고합니다.
+  const size = Math.ceil(textureOuter / 5) * 10 + 10;
+  const center = size / 2;
+  const warning = h.warn > 0;
+  const sector = texture(`tail-${stage}-${Math.round(textureOuter)}-${warning}`, size, size, (x, y) => {
+    const dx = x - center, dy = y - center;
+    const r = Math.hypot(dx, dy);
+    const delta = Math.abs(Math.atan2(dx, dy));
+    if (r > textureOuter || delta >= .7) return null;
+    if (warning) return delta > .66 || r > textureOuter - 5 ? "rgba(255,65,65,.65)" : "rgba(238,47,53,.19)";
+    return r > textureOuter - h.width ? (noise(x, y) % 3 ? hot : core)
+      : delta > .65 ? "rgba(255,170,76,.65)" : "rgba(255,139,60,.16)";
+  });
+  ctx.save();
+  ctx.translate(h.x, h.y);
+  ctx.rotate(-h.angle);
+  ctx.scale(outer / textureOuter, outer / textureOuter);
+  ctx.drawImage(sector, -center, -center);
+  ctx.restore();
+  if (h.warn > 0) return;
+  if (h.sweep) return; // 엠퍼러의 실제 꼬리는 몸통과 함께 그립니다.
+  // 곡선을 따라 마디의 방향을 맞추고 끝으로 갈수록 가늘게 그립니다.
+  ctx.save();
+  ctx.translate(h.x, h.y);
+  ctx.rotate(-h.angle);
+  for (let i = 0; i <= 36; i++) {
+    const t = i / 36;
+    const bend = Math.sin(t * Math.PI) * 38;
+    const tangent = Math.atan2(Math.cos(t * Math.PI) * 38 * Math.PI, outer);
+    ctx.save();
+    ctx.translate(Math.round(bend), Math.round(outer * t));
+    ctx.rotate(-tangent);
+    const width = Math.max(3, Math.round(28 * (1 - t) + 4));
+    ctx.fillStyle = edge;
+    ctx.fillRect(-width / 2, -5, width, 10);
+    ctx.fillStyle = i % 4 === 0 ? mid : hot;
+    ctx.fillRect(-width / 2 + 2, -4, Math.max(1, width - 4), 6);
+    if (i > 32) {
+      ctx.fillStyle = bright;
+      ctx.fillRect(-2, -3, 3, 6);
     }
-    for (let i = 28; i >= 0; i--) {
-      const a = h.angle - .7 + i / 28 * (1.4 + Math.max(0, h.spin * h.time));
-      ctx.lineTo(h.x + Math.sin(a) * inner, h.y + Math.cos(a) * inner);
-    }
-    ctx.closePath(); ctx.fill();
+    ctx.restore();
   }
-  const cell = 4;
-  for (let i = -18; i <= 18; i++) {
-    const a = h.angle + i / 18 * .7;
-    for (let j = -2; j <= 2; j++) {
-      const r = h.length + j * h.width / 2;
-      const x = Math.round((h.x + Math.sin(a) * r) / cell) * cell;
-      const y = Math.round((h.y + Math.cos(a) * r) / cell) * cell;
-      ctx.fillStyle = h.warn > 0 ? "rgba(255,73,73,.55)" :
-        j === 0 ? core : Math.abs(j) === 2 ? edge : i % 3 ? hot : bright;
-      ctx.fillRect(x, y, cell, cell);
-    }
-  }
-  if (h.warn <= 0) {
-    ctx.fillStyle = mid;
-    for (let i = -3; i <= 3; i++) {
-      const a = h.angle + i * .2;
-      ctx.fillRect(Math.round(h.x + Math.sin(a) * (h.length + 18)),
-        Math.round(h.y + Math.cos(a) * (h.length + 18)), 4, 4);
-    }
-  }
+  ctx.restore();
 }
+
+
 
 function darkness(ctx: CanvasRenderingContext2D, x: number, y: number) {
   ctx.fillStyle="rgba(8,7,20,.94)";

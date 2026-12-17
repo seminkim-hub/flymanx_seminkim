@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import Image from "next/image";
 import { BOSSES } from "./bosses";
-import { ENEMIES } from "./flyman-engine";
+import { ENEMIES, MISSILE_SWITCH_SECONDS } from "./flyman-engine";
 
 const sections = ["플레이 방법", "적 정보", "아이템 설명"] as const;
 const items = [
@@ -13,7 +13,7 @@ const items = [
   { image: "box-T", name: "트래커 미사일", detail: "적을 추적하는 미사일을 발사합니다. 업그레이드 시 발사 수 및 피해가 증가하고 발사 간격이 감소합니다." },
   { image: "box-H", name: "헬파이어 미사일", detail: "주변 적들에게 피해를 주는 미사일을 발사합니다. 업그레이드 시 발사 수 및 피해가 증가하고 발사 간격이 감소합니다." },
   { image: "shield", name: "네온 쉴드", detail: "다음 피격을 한 번 막아줍니다. 피격 후 보호막은 사라집니다." },
-  { image: "power", name: "공격력 증폭", detail: "획득하면 10초동안 공격 피해가 2배 증가합니다. 폭탄에는 적용되지 않습니다. 다시 획득하면 시간이 갱신됩니다." },
+  { image: "power", name: "파워 업", detail: "획득하면 10초 동안 공격 피해가 2배 증가합니다. 폭탄에는 적용되지 않습니다. 효과 중에는 지속 시간이 갱신되지 않으며, 종료 후 10초간 다시 등장하지 않습니다." },
   { image: "heal-pack", name: "힐팩", detail: "하트스틸을 처치하면 등장하며, 체력을 회복하고 최대 체력에서는 점수를 얻습니다." },
   { image: "bomb", name: "봄버", detail: "비틀즈 처치 시 낮은 확률로 획득합니다. Z키 혹은 봄버 영역을 클릭하여 사용하세요." },
 ];
@@ -62,7 +62,7 @@ export default function GameGuide() {
         <article className="guide-lesson">
           <Preview type="combat" />
           <h3>버그몬 격파</h3>
-          <p>랜덤하게 날아오는 버그몬들을 공격하여 물리치세요. 전투기는 자동으로 발사합니다. PC에서는 방향키로, 모바일에서는 전투기를 직접 드래그해 이동하세요.</p>
+          <p>랜덤하게 날아오는 버그몬들을 공격하여 물리치세요. 전투기는 자동으로 발사합니다. PC에서는 방향키로, 모바일에서는 게임 화면 어디서든 드래그해 이동하세요.</p>
         </article>
         <article className="guide-lesson">
           <Preview type="items" />
@@ -84,7 +84,7 @@ export default function GameGuide() {
             i === 4 ? "빠르게 이동하고 충돌 시 체력을 깎습니다. 처치하면 힐팩을 떨어뜨립니다." :
             i === 5 ? "상단에서 멈춰 초록 독침을 직선으로 발사합니다. 독에 맞으면 잠시 초당 체력이 감소합니다. 처치하면 미니 스파이리 10마리로 분리됩니다." :
             i === 6 ? "스파이리에서 한 마리씩 나와 반쪽 하트 궤적을 그리며 플레이어를 추적합니다." :
-            "3스테이지부터 등장합니다. 전방으로 6초간 빠르게 연사하며, 처치하면 공격력 증폭 아이템을 떨어뜨립니다."}</p>
+            "3스테이지부터 등장합니다. 전방으로 6초간 빠르게 연사하며, 처치하면 파워 업 아이템을 떨어뜨릴 수 있습니다."}</p>
           <span className="guide-points">처치 시 {enemy.score}점</span>
         </div>
       </article>)}
@@ -97,7 +97,7 @@ export default function GameGuide() {
         <Sprite name={item.image} />
         <div><h3>{item.name}</h3><p style={{ whiteSpace: "pre-line" }}>{item.detail}</p></div>
       </article>)}
-      {section === 2 && <p className="guide-note">미사일 상자의 글자는 3초마다 T와 H로 바뀝니다. 획득 순간의 글자에 따라 미사일 종류가 결정됩니다.</p>}
+      {section === 2 && <p className="guide-note">미사일 상자의 글자는 {MISSILE_SWITCH_SECONDS}초마다 T와 H로 바뀝니다. 획득 순간의 글자에 따라 미사일 종류가 결정됩니다.</p>}
     </div>
   </div>;
 }

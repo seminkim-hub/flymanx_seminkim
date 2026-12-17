@@ -70,16 +70,17 @@ def wasper():
     return p
 
 
-def emperor():
+def emperor(with_tail=True):
     p=Pixels(160,100)
     dark="#24232a"; mid="#494750"; hi="#85818a"; gold="#d8a84f"
     # 꼬리의 마디가 오른쪽으로 굽어 올라갑니다.
     tail=[(83,43),(105,32),(122,20),(122,10),(111,6),(100,10)]
-    stroke(p,tail,dark,12)
-    for x,y,rx,ry in [(96,35,9,7),(109,26,8,7),(119,17,7,7),(119,9,7,5),(108,8,6,4)]:
-        p.ellipse(x,y,rx,ry,mid); p.line(x-rx+2,y-ry+2,x+rx-2,y-ry+2,hi,2)
-    p.poly([(104,5),(96,6),(91,13),(94,20),(99,14),(105,13)],"#672e38")
-    p.line(94,14,97,9,gold,2)
+    if with_tail:
+        stroke(p,tail,dark,12)
+        for x,y,rx,ry in [(96,35,9,7),(109,26,8,7),(119,17,7,7),(119,9,7,5),(108,8,6,4)]:
+            p.ellipse(x,y,rx,ry,mid); p.line(x-rx+2,y-ry+2,x+rx-2,y-ry+2,hi,2)
+        p.poly([(104,5),(96,6),(91,13),(94,20),(99,14),(105,13)],"#672e38")
+        p.line(94,14,97,9,gold,2)
     for y in [35,47,59]:
         stroke(p,[(65,y),(48,y-5),(37,y+3),(31,y+13)],dark,5,True)
         stroke(p,[(63,y-1),(48,y-6),(39,y+1)],hi,2,True)
@@ -202,5 +203,7 @@ def devilmon():
     return p
 
 
-for i, make in enumerate([wasper, emperor, trilobo, drago, tinkerman, devilmon], 1):
-    make().save(f"boss-{i}")
+if __name__ == "__main__":
+    for i, make in enumerate([wasper, emperor, trilobo, drago, tinkerman, devilmon], 1):
+        make().save(f"boss-{i}")
+    emperor(with_tail=False).save("boss-2-body")

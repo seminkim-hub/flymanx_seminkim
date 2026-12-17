@@ -9,8 +9,12 @@ export const MAX_MISSILES = 6;
 export const BOMB_DROP_CHANCE = 0.20;
 export const MEDAL_CHANCE = 0.05;
 export const BLAST_RADIUS = 95;
+export const ENEMY_PROJECTILE_SCALE = 1.25;
 export const STAGE_SECONDS = 90;
+export const FREE_LEVEL_SECONDS = 60;
+export const MAX_FREE_LEVEL = 10;
 export const SUPER_SECONDS = 15;
+export const SUPER_SPAWN_MULTIPLIER = 12;
 export const POWER_SECONDS = 10;
 export const SUPER_MOVE_MULTIPLIER = 1.3;
 const SUPER_MAGNET_RADIUS = 200;
@@ -25,15 +29,23 @@ export function stageFactors(stage: number) {
   return { difficulty: 1.1 ** (round + 2), health: 1.37 ** round, damage: 1.25 ** round, items: 1.08 ** round };
 }
 
+export function freeModeScale(level: number) {
+  return 1.1 ** (clamp(level, 1, MAX_FREE_LEVEL) - 1);
+}
+
+function freeScale(world: World) {
+  return world.freeMode ? freeModeScale(world.freeLevel ?? 1) : 1;
+}
+
 export const ENEMIES = [
   { id: "bee", name: "호넷", species: "벌", color: "#ffd066", hp: 9, speed: BASE_SPEED, score: 100, detail: "직선 벌침 발사" },
   { id: "butterfly", name: "버터스타", species: "나비", color: "#bfa2ff", hp: 2, speed: BASE_SPEED, score: 50, detail: "8마리씩 8자 비행, 충돌 피해 1" },
-  { id: "beetle", name: "비틀즈", species: "풍뎅이", color: "#70d7ad", hp: 30, speed: BASE_SPEED * 0.7 * 0.9, score: 300, detail: "정지 후 전방향 탄환 발사" },
+  { id: "beetle", name: "비틀즈", species: "풍뎅이", color: "#70d7ad", hp: 50, speed: BASE_SPEED * 0.7 * 0.9, score: 300, detail: "정지 후 전방향 탄환 발사" },
   { id: "fly", name: "플라이어", species: "파리", color: "#79cbe4", hp: 7, speed: BASE_SPEED * 1.6, score: 80, detail: "불규칙 비행, 충돌 시 2초간 연사 감속" },
   { id: "mosquito", name: "하트스틸", species: "모기", color: "#f5a47a", hp: 5, speed: BASE_SPEED * 1.3, score: 50, detail: "충돌 피해 1, 처치 시 힐팩 등장" },
   { id: "spider", name: "스파이리", species: "거미", color: "#ed8795", hp: 10, speed: BASE_SPEED, score: 100, detail: "상단에서 독침을 발사하고 미니 스파이리 10마리 분리" },
   { id: "mini-spider", name: "미니 스파이리", species: "미니 거미", color: "#9bdcff", hp: 1.5, speed: BASE_SPEED * 1.1, score: 20, detail: "스파이리에서 분리" },
-  { id: "deermon", name: "디어몬", species: "악마 벌레", color: "#e05a91", hp: 300, speed: BASE_SPEED * .45, score: 500, detail: "6초 동안 빠르게 연사하며 처치 시 공격력 증폭 아이템을 떨어뜨립니다." },
+  { id: "deermon", name: "디어몬", species: "악마 벌레", color: "#e05a91", hp: 300, speed: BASE_SPEED * .45, score: 500, detail: "6초 동안 빠르게 연사하며 처치 시 파워 업 아이템을 떨어뜨릴 수 있습니다." },
 ] as const;
 
 export type EnemyType = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
@@ -47,9 +59,9 @@ export type Enemy = {
 type Point = { x: number; y: number };
 type Shot = Point & { damage: number };
 type PlayerBullet = Shot & { vx: number; vy: number; super?: boolean };
-type EnemyBullet = Point & { vx: number; vy: number; kind: "sting" | "radial" | "poison" | "boss" | "hunter" | "dust" | "drill" | "slash"; hp?: number; damage?: number; life?: number };
-type Item = Point & { kind: ItemKind; age: number; phase: number; attracted?: boolean };
-type Missile = Shot & { kind: "T" | "S"; vx: number; vy: number };
+type EnemyBullet = Point & { vx: number; vy: number; kind: "sting" | "radial" | "poison" | "boss" | "hunter" | "dust" | "drill" | "slash"; hp?: number; damage?: number; life?: number; sizeScale?: number };
+type Item = Point & { kind: ItemKind; age: number; phase: number; attracted?: boolean; vx?: number; vy?: number };
+type Missile = Shot & { kind: "T" | "S"; vx: number; vy: number; straightFlight?: boolean };
 type Burst = Point & { age: number; radius: number; hit?: boolean; pickup?: boolean };
 type MiniSpiderLaunch = { x: number; y: number; delay: number; index: number; stage: number };
 export type World = {
@@ -59,11 +71,11 @@ export type World = {
   health: number; slow: number; bulletCount: number; tracking: number; splash: number;
   trackingFire: number; splashFire: number; shield: boolean;
   bombs: number; bombEffect: number; itemSpawn: number; stage: number;
-  dropRates: { medal: number; bullet: number; missile: number; shield: number; bomb: number };
+  dropRates: { medal: number; bullet: number; missile: number; shield: number; bomb: number; power: number };
   soundEvents: SoundEvent[];
   miniSpiderQueue: MiniSpiderLaunch[]; poison: number; poisonTick: number;
-  superTime: number; superCooldown: number; invulnerable: number;
-  boss: Boss | null; stageStarted: number; victory: boolean; freeMode: boolean; jam: number; damageDebuff: number; powerTime: number;
+  superTime: number; superCooldown: number; invulnerable: number; hitEffect: number;
+  boss: Boss | null; stageStarted: number; victory: boolean; freeMode: boolean; freeLevel: number; jam: number; damageDebuff: number; powerTime: number; powerCooldown: number;
 };
 
 const POISON_DART_SPEED = 340;
@@ -77,19 +89,24 @@ function itemDelay(random: () => number) {
 }
 
 export function freshWorld(random = Math.random): World {
-  // 금메달은 4~8%, 최빈값 5%의 분포로 게임마다 설정합니다.
+  // 금메달은 4~6%, 최빈값 5%의 분포로 게임마다 설정합니다.
   const vary = (base: number) => base * (0.9 + random() * 0.2);
   const medalRoll = random();
-  const medalMin = .04, medalMax = .08, medalRange = medalMax - medalMin;
+  const medalMin = .04, medalMax = .06, medalRange = medalMax - medalMin;
   const medal = medalRoll < (MEDAL_CHANCE - medalMin) / medalRange
     ? medalMin + Math.sqrt(medalRoll * medalRange * (MEDAL_CHANCE - medalMin))
     : medalMax - Math.sqrt((1 - medalRoll) * medalRange * (medalMax - MEDAL_CHANCE));
+  const powerRoll = random();
+  const power = powerRoll < .4
+    ? .008 + Math.sqrt(powerRoll * .005 * .002)
+    : .013 - Math.sqrt((1 - powerRoll) * .005 * .003);
   const dropRates = {
     medal,
     bullet: vary(0.03 * 0.9 * 0.85),
     missile: vary(0.02 * 0.9),
     shield: vary(0.07 * 0.9 * 0.8 * 0.8 * 0.6) - .005,
     bomb: BOMB_DROP_CHANCE + (random() * 2 - 1) * 0.03,
+    power,
   };
   return {
     x: WIDTH / 2, y: HEIGHT * 0.79, enemies: [], bullets: [], enemyBullets: [],
@@ -98,7 +115,7 @@ export function freshWorld(random = Math.random): World {
     bulletCount: 1, tracking: 0, splash: 0, trackingFire: 0, splashFire: 0,
     shield: false, bombs: 3, bombEffect: 0, itemSpawn: itemDelay(random), dropRates, stage: 1,
     soundEvents: [], miniSpiderQueue: [], poison: 0, poisonTick: 0,
-    superTime: 0, superCooldown: 0, invulnerable: 0, boss: null, stageStarted: 0, victory: false, freeMode: false, jam: 0, damageDebuff: 0, powerTime: 0,
+    superTime: 0, superCooldown: 0, invulnerable: 0, hitEffect: 0, boss: null, stageStarted: 0, victory: false, freeMode: false, freeLevel: 1, jam: 0, damageDebuff: 0, powerTime: 0, powerCooldown: 0,
   };
 }
 
@@ -118,17 +135,24 @@ export function selectEnemy(random = Math.random, stage = 1): EnemyType {
 }
 
 export function createEnemy(type: EnemyType, x: number, random = Math.random, y = 145, stage = 1): Enemy {
+  const healthScale = type === 7 ? 1.37 ** Math.max(0, stage - 3) : stageFactors(stage).health;
   return {
     type, x: clamp(x, 35, WIDTH - 35), originX: clamp(x, 35, WIDTH - 35),
-    y, originY: y, age: 0, hp: ENEMIES[type].hp * stageFactors(stage).health, phase: random() * Math.PI * 2,
+    y, originY: y, age: 0, hp: ENEMIES[type].hp * healthScale, phase: random() * Math.PI * 2,
     fire: type === 0 || type === 2 || type === 5 || type === 7 ? 0 : Infinity,
     drift: random() < 0.5 ? -1 : 1, stop: 0, grace: 0,
     formationX: 0, formationY: 0, formationAge: 0, volley: 0, volleyDelay: 0,
   };
 }
 
+function createWorldEnemy(world: World, type: EnemyType, x: number, random: () => number, y = 145, stage = world.stage) {
+  const enemy = createEnemy(type, x, random, y, stage);
+  enemy.hp *= freeScale(world);
+  return enemy;
+}
+
 function addItem(world: World, kind: ItemKind, x: number, y: number, random: () => number) {
-  if (kind === "power" && world.superTime > 0) return;
+  if (kind === "power" && (world.superTime > 0 || world.powerTime > 0 || world.powerCooldown > 0)) return;
   const itemX = clamp(x, 20, WIDTH - 20);
   const overlaps = (item: Item) => Math.hypot(item.x - itemX, item.y - y) < 48;
   if (world.items.some(overlaps)) {
@@ -136,7 +160,9 @@ function addItem(world: World, kind: ItemKind, x: number, y: number, random: () 
     // 희귀한 슈퍼모드 별은 같은 위치의 일반 아이템을 대신합니다.
     world.items = world.items.filter(item => !overlaps(item));
   }
-  world.items.push({ kind, x: itemX, y, age: 0, phase: random() < 0.5 ? 0 : 1 });
+  const wandering = kind === "missile" || kind === "bullet";
+  world.items.push({ kind, x: itemX, y, age: 0, phase: random() < 0.5 ? 0 : 1,
+    ...(wandering ? { vx: (random() < .5 ? -1 : 1) * (120 + random() * 100), vy: 100 + random() * 60 } : {}) });
 }
 
 function splitSpider(world: World, enemy: Enemy, random: () => number, collided = false) {
@@ -169,7 +195,7 @@ function damageEnemy(world: World, enemy: Enemy, random: () => number, damage = 
   world.bursts.push({ x: enemy.x, y: enemy.y, age: 0, radius: 45 });
   if (enemy.type === 5) splitSpider(world, enemy, random);
   if (enemy.type === 7) {
-    if (world.superTime > 0) return;
+    if (world.superTime > 0 || random() >= .4) return;
     const positions = [[enemy.x, enemy.y], [enemy.x + 60, enemy.y], [enemy.x - 60, enemy.y], [enemy.x, enemy.y + 60]];
     const spot = positions.find(([x, y]) => x >= 20 && x <= WIDTH - 20 &&
       !world.items.some(item => Math.hypot(item.x - x, item.y - y) < 48));
@@ -198,22 +224,27 @@ function damageEnemy(world: World, enemy: Enemy, random: () => number, damage = 
     : drop < (rates.medal + rates.bullet) * scale ? "bullet"
     : drop < (rates.medal + rates.bullet + rates.missile) * scale ? "missile"
     : drop < (rates.medal + rates.bullet + rates.missile + rates.shield) * scale ? "shield"
-    : drop < (rates.medal + rates.bullet + rates.missile + rates.shield + rates.missile) * scale ? "power" : null;
+    : drop < (rates.medal + rates.bullet + rates.missile + rates.shield) * scale + rates.power ? "power" : null;
   if (kind) addItem(world, kind, enemy.x, enemy.y, random);
 }
 
+export const HIT_EFFECT_SECONDS = .32;
+
 function takeHit(world: World) {
   if (world.superTime > 0 || world.invulnerable > 0) return;
+  world.hitEffect = HIT_EFFECT_SECONDS;
   if (world.shield) {
     world.shield = false;
   } else {
-    world.health = Math.max(0, world.health - 1);
+    world.health = Math.max(0, world.health - freeScale(world));
   }
   world.bursts.push({ x: world.x, y: world.y, age: 0, radius: 40 });
 }
 
+export const MISSILE_SWITCH_SECONDS = 2;
+
 export function itemLetter(item: Pick<Item, "age" | "phase">): "T" | "H" {
-  return (Math.floor(item.age / 3) + item.phase) % 2 === 0 ? "T" : "H";
+  return (Math.floor(item.age / MISSILE_SWITCH_SECONDS) + item.phase) % 2 === 0 ? "T" : "H";
 }
 
 function collectItem(world: World, item: Item) {
@@ -255,8 +286,19 @@ function collectItem(world: World, item: Item) {
       world.health = Math.min(MAX_HEALTH, world.health + 1);
       break;
     case "bomb": world.bombs = Math.min(MAX_BOMBS, world.bombs + 1); break;
-    case "power": world.powerTime = POWER_SECONDS; break;
+    case "power":
+      if (world.powerTime <= 0 && world.powerCooldown <= 0) {
+        world.powerTime = POWER_SECONDS;
+        world.items = world.items.filter(existing => existing.kind !== "power");
+      }
+      break;
     case "super":
+      for (const enemy of world.enemies) {
+        if (enemy.hp > 0) world.bursts.push({ x: enemy.x, y: enemy.y, age: 0, radius: enemy.type === 7 ? 65 : 45 });
+      }
+      world.enemies = [];
+      world.miniSpiderQueue = [];
+      world.queuedButterflies = 0;
       world.superTime = SUPER_SECONDS;
       world.superCooldown = 0;
       world.invulnerable = 0;
@@ -276,6 +318,7 @@ export function activateBomb(world: World) {
   if (world.health <= 0 || world.bombs <= 0 || world.bombEffect > 0) return false;
   world.bombs--;
   world.bombEffect = 1.8;
+  world.invulnerable = Math.max(world.invulnerable ?? 0, 1);
   return true;
 }
 
@@ -316,7 +359,7 @@ function fireEnemy(world: World, enemy: Enemy) {
 function launchMissiles(world: World, kind: "T" | "S", count: number) {
   for (let i = 0; i < count; i++) {
     const offset = (i - (count - 1) / 2) * 18;
-    const damage = count * (kind === "S" ? 2.5 : 1.5) * stageFactors(world.stage).damage * (world.damageDebuff > 0 ? .8 : 1) * (world.powerTime > 0 ? 2 : 1);
+    const damage = count * (kind === "S" ? 2.5 : 1.5) * stageFactors(world.stage).damage * freeScale(world) * (world.damageDebuff > 0 ? .8 : 1) * (world.powerTime > 0 ? 2 : 1);
     world.missiles.push({ x: world.x + offset, y: world.y - 28, kind, vx: 0, vy: -1, damage });
   }
 }
@@ -333,7 +376,7 @@ function firePlayerBullets(world: World, damageFactor: number) {
   const add = (offset: number, degrees: number) => {
     const angle = degrees * Math.PI / 180;
     world.bullets.push({ x: world.x + offset, y: world.y - 27,
-      vx: Math.sin(angle) * 1280, vy: -Math.cos(angle) * 1280, damage: level * 1.5 * damageFactor });
+      vx: Math.sin(angle) * 1280, vy: -Math.cos(angle) * 1280, damage: (1.5 + (level - 1) * .9) * damageFactor });
   };
   if (level <= 4) {
     for (let i = 0; i < level; i++) add((i - (level - 1) / 2) * 16, 0);
@@ -369,7 +412,12 @@ export function stepWorld(world: World, dt: number, input: { dx: number; dy: num
   world.victory ??= false;
   world.jam = Math.max(0, (world.jam ?? 0) - dt);
   world.damageDebuff = Math.max(0, (world.damageDebuff ?? 0) - dt);
-  world.powerTime = Math.max(0, (world.powerTime ?? 0) - dt);
+  world.powerCooldown = Math.max(0, (world.powerCooldown ?? 0) - dt);
+  const previousPowerTime = world.powerTime ?? 0;
+  world.powerTime = Math.max(0, previousPowerTime - dt);
+  if (previousPowerTime > 0 && world.powerTime === 0) {
+    world.powerCooldown = Math.max(0, 10 - Math.max(0, dt - previousPowerTime));
+  }
   if (world.boss && world.boss.hp <= 0) {
     awardScore(world, BOSSES[world.stage - 1].score);
     if (world.health >= MAX_HEALTH) awardScore(world, 5000);
@@ -381,6 +429,8 @@ export function stepWorld(world: World, dt: number, input: { dx: number; dy: num
     world.miniSpiderQueue = [];
     if (world.stage === STAGES.length) {
       world.freeMode = true;
+      world.freeLevel = 1;
+      world.stageStarted = world.elapsed;
       world.spawn = 1;
       world.queuedButterflies = 0;
     } else {
@@ -398,9 +448,19 @@ export function stepWorld(world: World, dt: number, input: { dx: number; dy: num
     world.queuedButterflies = 0;
   }
   const factors = stageFactors(world.stage);
+  if (world.freeMode) {
+    const level = Math.min(MAX_FREE_LEVEL, 1 + Math.floor((world.elapsed - world.stageStarted) / FREE_LEVEL_SECONDS));
+    const previous = world.freeLevel ?? 1;
+    if (level > previous) {
+      const ratio = freeModeScale(level) / freeModeScale(previous);
+      for (const enemy of world.enemies) enemy.hp *= ratio;
+      world.freeLevel = level;
+    }
+  }
+  const freeMultiplier = freeScale(world);
   // 각 스테이지의 기존 출현 빈도를 기준으로 보스 직전까지 점진적으로 증가합니다.
   const spawnRamp = 1.15 * (world.freeMode ? 1.5 : 1 + 0.5 * clamp((world.elapsed - world.stageStarted) / STAGE_SECONDS, 0, 1));
-  const damageFactor = factors.damage * (world.damageDebuff > 0 ? .8 : 1) * (world.powerTime > 0 ? 2 : 1);
+  const damageFactor = factors.damage * freeMultiplier * (world.damageDebuff > 0 ? .8 : 1) * (world.powerTime > 0 ? 2 : 1);
   const previousBombEffect = world.bombEffect;
   world.bombEffect = Math.max(0, world.bombEffect - dt);
   if (previousBombEffect > 1.1 && world.bombEffect <= 1.1) detonateBomb(world, random);
@@ -408,6 +468,7 @@ export function stepWorld(world: World, dt: number, input: { dx: number; dy: num
   const superActive = world.superTime > 0;
   world.superCooldown = Math.max(0, world.superCooldown - dt);
   world.invulnerable = Math.max(0, world.invulnerable - dt);
+  world.hitEffect = Math.max(0, (world.hitEffect ?? 0) - dt);
   world.slow = Math.max(0, world.slow - dt);
   const length = Math.hypot(input.dx, input.dy) || 1;
   const moveMultiplier = superActive ? SUPER_MOVE_MULTIPLIER : 1;
@@ -436,13 +497,13 @@ export function stepWorld(world: World, dt: number, input: { dx: number; dy: num
     }
   }
 
-  world.spawn -= dt * (superActive ? 9 : 1);
+  world.spawn -= dt * (superActive ? SUPER_SPAWN_MULTIPLIER : 1);
   if (!world.boss && world.spawn <= 0) {
     if (world.queuedButterflies > 0) {
       const index = 8 - world.queuedButterflies;
-      world.enemies.push(createEnemy(1, world.groupX + (index - 3.5) * 13, random, 145, world.stage));
+      world.enemies.push(createWorldEnemy(world, 1, world.groupX + (index - 3.5) * 13, random, 145, world.stage));
       world.queuedButterflies--;
-      world.spawn = (world.queuedButterflies ? 0.16 + random() * 0.16 : (0.6 + random() * 1.2) / 0.9) / factors.difficulty / spawnRamp;
+      world.spawn = (world.queuedButterflies ? 0.16 + random() * 0.16 : (0.6 + random() * 1.2) / 0.9) / factors.difficulty / spawnRamp / freeMultiplier;
     } else {
       const type = selectEnemy(random, world.stage);
       const x = 90 + random() * (WIDTH - 180);
@@ -451,11 +512,11 @@ export function stepWorld(world: World, dt: number, input: { dx: number; dy: num
         world.queuedButterflies = 8;
         world.spawn = 0;
       } else {
-        world.enemies.push(createEnemy(type, x, random, 145, world.stage));
-        world.spawn = (0.6 + random() * 1.2) / 0.9 / factors.difficulty / spawnRamp;
+        world.enemies.push(createWorldEnemy(world, type, x, random, 145, world.stage));
+        world.spawn = (0.6 + random() * 1.2) / 0.9 / factors.difficulty / spawnRamp / freeMultiplier;
       }
       if (world.stage > 1 && random() < Math.min(0.65, (factors.difficulty - 1) * 0.7)) {
-        world.enemies.push(createEnemy(type === 1 ? 0 : type, WIDTH - x, random, 145, world.stage));
+        world.enemies.push(createWorldEnemy(world, type === 1 ? 0 : type, WIDTH - x, random, 145, world.stage));
       }
     }
   }
@@ -464,7 +525,7 @@ export function stepWorld(world: World, dt: number, input: { dx: number; dy: num
   const readyMini = world.miniSpiderQueue.filter((launch) => launch.delay <= 0);
   world.miniSpiderQueue = world.miniSpiderQueue.filter((launch) => launch.delay > 0);
   for (const launch of readyMini) {
-    const mini = createEnemy(6, launch.x, random, launch.y, launch.stage);
+    const mini = createWorldEnemy(world, 6, launch.x, random, launch.y, launch.stage);
     const formation = [[-28, -22], [-40, -8], [-34, 8], [-20, 23], [-4, 35]] as const;
     const [offsetX, offsetY] = formation[launch.index < 5 ? launch.index : launch.index - 5];
     mini.formationX = offsetX * (launch.index < 5 ? -1 : 1);
@@ -543,6 +604,7 @@ export function stepWorld(world: World, dt: number, input: { dx: number; dy: num
     (x, y) => world.enemies.push(createEnemy(0, x, random, y, world.stage)),
     (damage, lethal) => {
       if (world.superTime > 0 || world.invulnerable > 0) return;
+      world.hitEffect = HIT_EFFECT_SECONDS;
       if (lethal) {
         if (world.shield) { world.shield = false; world.health = 1; }
         else world.health = 0;
@@ -584,14 +646,14 @@ export function stepWorld(world: World, dt: number, input: { dx: number; dy: num
       const hunter = world.enemyBullets.find(h => h.kind === "hunter" && (h.hp ?? 0) > 0 &&
         Math.hypot(h.x - bullet.x, h.y - bullet.y) < 18);
       if (hunter) {
-        hunter.hp = (hunter.hp ?? 50) - bullet.damage; bullet.y = -100;
+        hunter.hp = (hunter.hp ?? 150) - bullet.damage; bullet.y = -100;
         world.bursts.push({ x: hunter.x, y: hunter.y, age: 0, radius: 20, hit: true });
       }
     }
   }
 
   for (const missile of world.missiles) {
-    if (missile.kind === "T") {
+    if (missile.kind === "T" && !missile.straightFlight) {
       let nearest: Enemy | undefined;
       let distance = Infinity;
       for (const enemy of world.enemies) {
@@ -601,6 +663,9 @@ export function stepWorld(world: World, dt: number, input: { dx: number; dy: num
       if (nearest && distance > 0) {
         missile.vx = (nearest.x - missile.x) / distance;
         missile.vy = (nearest.y - missile.y) / distance;
+      } else if (!nearest) {
+        // 추적 대상이 없으면 마지막 비행 방향을 유지하고 재탐색하지 않습니다.
+        missile.straightFlight = true;
       }
     }
     const speed = missile.kind === "T" ? 729 : 924;
@@ -629,7 +694,7 @@ export function stepWorld(world: World, dt: number, input: { dx: number; dy: num
     if (superActive) { damageEnemy(world, enemy, random, enemy.hp); continue; }
     enemy.hp = 0;
     if (enemy.type === 3) {
-      if (world.invulnerable <= 0) world.slow = 2;
+      if (world.invulnerable <= 0) { world.slow = 2; world.hitEffect = HIT_EFFECT_SECONDS; }
       world.bursts.push({ x: enemy.x, y: enemy.y, age: 0, radius: 45 });
     } else {
       takeHit(world);
@@ -652,8 +717,11 @@ export function stepWorld(world: World, dt: number, input: { dx: number; dy: num
     }
     bullet.x += bullet.vx * dt;
     bullet.y += bullet.vy * dt;
-    if (Math.hypot(bullet.x - world.x, bullet.y - world.y) < 23 * .85) {
+    const regularProjectile = bullet.kind === "sting" || bullet.kind === "poison" || bullet.kind === "radial";
+    const projectilePadding = regularProjectile ? 8 * (ENEMY_PROJECTILE_SCALE - 1) : 8 * ((bullet.sizeScale ?? 1) - 1);
+    if (Math.hypot(bullet.x - world.x, bullet.y - world.y) < 23 * .85 + projectilePadding) {
       if (superActive || world.invulnerable > 0) { bullet.x = -100; continue; }
+      world.hitEffect = HIT_EFFECT_SECONDS;
       if (bullet.kind === "dust") {
         if (!world.shield) world.jam = 2;
         else takeHit(world);
@@ -677,7 +745,7 @@ export function stepWorld(world: World, dt: number, input: { dx: number; dy: num
   if (world.poison > 0 && !superActive) {
     world.poisonTick += dt;
     while (world.poisonTick >= 1 && world.poison > 0) {
-      world.health = Math.max(0, world.health - 0.5);
+      if (world.invulnerable <= 0) world.health = Math.max(0, world.health - 0.5 * freeMultiplier);
       world.poison -= 1;
       world.poisonTick -= 1;
     }
@@ -692,6 +760,23 @@ export function stepWorld(world: World, dt: number, input: { dx: number; dy: num
     if (world.superTime > 0 && item.attracted) {
       const travel = Math.min(distance, SUPER_MAGNET_SPEED * dt);
       if (distance > 0) { item.x += dx / distance * travel; item.y += dy / distance * travel; }
+    } else if (item.kind === "missile" || item.kind === "bullet") {
+      item.vx ??= item.phase ? 160 : -160;
+      item.vy ??= 130;
+      item.x += item.vx * dt;
+      item.y += item.vy * dt;
+      const margin = 20;
+      if (item.x <= margin || item.x >= WIDTH - margin) {
+        const left = item.x <= margin;
+        item.x = clamp(item.x, margin, WIDTH - margin);
+        item.vx = (left ? 1 : -1) * (120 + random() * 100);
+        item.vy = -45 + random() * 205;
+      }
+      if (item.y <= margin && item.vy < 0) {
+        item.y = margin;
+        item.vy = 100 + random() * 60;
+        item.vx = (random() < .5 ? -1 : 1) * (120 + random() * 100);
+      }
     } else item.y += 160 * dt;
     if (world.health > 0 && Math.hypot(item.x - world.x, item.y - world.y) < 35) {
       collectItem(world, item);

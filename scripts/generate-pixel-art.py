@@ -378,6 +378,10 @@ p.rect(8,9,8,4,"#f4a340")
 p.rect(9,10,3,2,"#ffe39a")
 p.rect(8,16,8,2,"#65402b")
 p.save("bomb")
+
+# 헬파이어 전용 빨강·노랑 팔레트
+from hellfire_art import save_hellfire
+save_hellfire()
 p=Pixels(32,40)
 p.ellipse(16,19,14,18,"#247fa1"); p.ellipse(16,19,13,17,CYAN)
 p.ellipse(16,19,12,16,(0,0,0,0))

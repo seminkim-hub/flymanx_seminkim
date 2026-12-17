@@ -1,15 +1,8 @@
 "use client";
 
-import { useState } from "react";
-
-const PATCH_NOTES = [
-  {
-    version: "Ver.1",
-    title: "오픈 베타",
-    content: "FLYMAN X 오픈 베타 버전입니다. 추후 업데이트를 지속할 예정입니다. 재밌게 즐겨주세요!",
-    contact: "semin7301@gmail.com",
-  },
-];
+import { useRef, useState } from "react";
+import Image from "next/image";
+import { RELEASES } from "./releases";
 
 export function PatchNoteIcon() {
   return <svg viewBox="0 0 24 24" width="24" height="24" shapeRendering="crispEdges" aria-hidden="true">
@@ -23,16 +16,34 @@ export function PatchNoteIcon() {
 
 export function PatchNotes() {
   const [selected, setSelected] = useState(0);
-  const note = PATCH_NOTES[selected];
+  const scroll = useRef<HTMLDivElement>(null);
+  const note = RELEASES[selected];
   return <div className="patch-notes-body">
     <nav className="patch-bookmarks" aria-label="패치 버전 선택">
-      {PATCH_NOTES.map((entry, index) => <button key={entry.version} type="button"
-        aria-pressed={selected === index} onClick={() => setSelected(index)}>{entry.version}</button>)}
+      {RELEASES.map((entry, index) => <button key={entry.version} type="button"
+        aria-pressed={selected === index} onClick={() => {
+          setSelected(index);
+          if (scroll.current) scroll.current.scrollTop = 0;
+        }}>Ver.{entry.version}</button>)}
     </nav>
+    <div className="patch-note-scroll" ref={scroll} tabIndex={0} aria-label="패치 내용">
     <article className="patch-note-content">
       <h3>{note.title}</h3>
-      <p>{note.content}</p>
-      <p className="patch-contact">문의 : <a href={`mailto:${note.contact}`}>{note.contact}</a></p>
+      {note.cards.slice().sort((a, b) =>
+        ["상향", "하향", "개선"].indexOf(a.status ?? "") - ["상향", "하향", "개선"].indexOf(b.status ?? "")
+      ).map(card => <section className="patch-entry" key={card.title}>
+        {card.image && <div className="patch-entry-image">
+          <Image src={`/game/pixel/${card.image}.png`} width={64} height={64} alt="" unoptimized />
+        </div>}
+        <div className="patch-entry-text">
+          {card.status && <div className="patch-entry-heading"><h4>{card.title}</h4>
+            <span className={`patch-status status-${card.status === "상향" ? "up" : card.status === "하향" ? "down" : "improved"}`}>{card.status}</span>
+          </div>}
+          <p>{card.description}</p>
+        </div>
+      </section>)}
+      <p className="patch-contact">문의 : <a href="mailto:semin7301@gmail.com">semin7301@gmail.com</a></p>
     </article>
+    </div>
   </div>;
 }
