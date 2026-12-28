@@ -205,6 +205,7 @@ export default function FlymanGame() {
   const preferencesRef = useRef(DEFAULT_PREFERENCES);
   const audioRef = useRef<HTMLAudioElement>(null);
   const titleAudioRef = useRef<HTMLAudioElement>(null);
+  const titleEnabled = useRef(true);
   const titleGraph = useRef<{ context: AudioContext; gain: GainNode } | null>(null);
   const lastAuthUser = useRef<string | null | undefined>(undefined);
   const [spaceTransition, setSpaceTransition] = useState(false);
@@ -254,16 +255,21 @@ export default function FlymanGame() {
     };
     syncTitleVolume();
     const playTitle = () => {
-      if (audio.paused && !document.hidden) void audio.play().catch(() => {});
+      if (titleEnabled.current && audio.paused && !document.hidden) {
+        void audio.play().then(() => {
+          if (!titleEnabled.current) audio.pause();
+        }).catch(() => {});
+      }
     };
     const onVisible = () => { if (!document.hidden) playTitle(); };
     const onGesture = () => {
+      if (!titleEnabled.current) return;
       if (!titleGraph.current) {
         try {
           const AudioContextClass = window.AudioContext ||
             (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
           if (AudioContextClass) {
-            const context = new AudioContextClass();
+            const context = audioGraph.current?.context ?? new AudioContextClass();
             const gain = context.createGain();
             gain.gain.value = preferencesRef.current.volume / 5 * 0.8;
             context.createMediaElementSource(audio).connect(gain);
@@ -369,7 +375,7 @@ export default function FlymanGame() {
         const AudioContextClass = window.AudioContext ||
           (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
         if (AudioContextClass) {
-          const context = new AudioContextClass();
+          const context = titleGraph.current?.context ?? new AudioContextClass();
           const gain = context.createGain();
           const source = context.createMediaElementSource(audio);
           source.connect(gain);
@@ -399,6 +405,26 @@ export default function FlymanGame() {
     if (restart) audio.currentTime = 0;
     void audio.play().catch(() => { /* 브라우저가 재생을 차단할 수 있습니다. */ });
   }, []);
+
+  useEffect(() => {
+    if (mode !== "playing") return;
+    const retryMusic = () => {
+      if (document.hidden) return;
+      const audio = audioRef.current;
+      if (audio && (audio.paused || audioGraph.current?.context.state === "suspended")) {
+        titleAudioRef.current?.pause();
+        playMusic(false);
+      }
+    };
+    window.addEventListener("touchend", retryMusic);
+    window.addEventListener("click", retryMusic);
+    document.addEventListener("visibilitychange", retryMusic);
+    return () => {
+      window.removeEventListener("touchend", retryMusic);
+      window.removeEventListener("click", retryMusic);
+      document.removeEventListener("visibilitychange", retryMusic);
+    };
+  }, [mode, playMusic]);
 
   const playSound = useCallback((kind: SoundEvent, overlapScale = 1) => {
     const level = preferencesRef.current.sfxVolume / 5;
@@ -515,7 +541,7 @@ export default function FlymanGame() {
     stopSounds();
     const graph = audioGraph.current;
     if (graph) {
-      void graph.context.close().catch(() => {});
+      if (graph.context !== titleGraph.current?.context) void graph.context.close().catch(() => {});
       audioGraph.current = null;
     }
     if (titleGraph.current) {
@@ -559,6 +585,8 @@ export default function FlymanGame() {
     setTrainingSaveStatus("idle");
     setTitlePage("main");
     setPracticeStage(null);
+    // 클릭이 window의 타이틀 재생 핸들러까지 전달되어도 다시 재생하지 않습니다.
+    titleEnabled.current = false;
     titleAudioRef.current?.pause();
     run.current = { id: crypto.randomUUID(), userId };
     setPlayedSignedIn(!!userId);
@@ -675,6 +703,7 @@ export default function FlymanGame() {
     normalTrackTime.current = 0;
     changeTrack(false, false);
     if (audioRef.current) audioRef.current.currentTime = 0;
+    titleEnabled.current = true;
     setMode("start");
   };
 
@@ -950,7 +979,7 @@ export default function FlymanGame() {
   return (
     <main className={`arcade-shell theme-${preferences.theme}`}>
       <audio ref={audioRef} src="/audio/flyman-bgm.mp3" loop preload="none" />
-      <audio ref={titleAudioRef} src="/audio/main-title.mp3" autoPlay loop preload="auto" />
+      <audio ref={titleAudioRef} src="/audio/main-title.mp3" loop preload="auto" />
       <section className={`game-stage ${mode === "start" ? "title-stage" : "play-stage"} ${mode === "playing" ? "" : "is-paused"}` } data-stage={mode === "start" ? 1 : stage} aria-label="플라이맨 엑스 게임 화면">
         {(freeMode && mode !== "start" ? [6, 7] : stage > 1 && mode !== "start" ? [stage - 1, stage] : [1]).map(map =>
           <div key={map} className={`terrain-map ${((freeMode && map === 7) || (map === stage && stage > 1 && !freeMode)) && mode !== "start" ? "terrain-fade-in" : ""}`}
