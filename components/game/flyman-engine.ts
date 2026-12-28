@@ -1,4 +1,4 @@
-import { BOSSES, createBoss, stepBoss, bossDamage, bossContains, explodeBossProjectile, type Boss } from "./bosses.ts";
+import { BOSSES, createBoss, stepBoss, bossDamage, bossContains, explodeBossProjectile, HUNTER_LIFETIME, HUNTER_SPEED, type Boss } from "./bosses.ts";
 export const WIDTH = 675;
 export const HEIGHT = 1200;
 export const BASE_SPEED = 112;
@@ -16,6 +16,7 @@ export const MAX_FREE_LEVEL = 10;
 export const SUPER_SECONDS = 15;
 export const SUPER_SPAWN_MULTIPLIER = 12;
 export const POWER_SECONDS = 10;
+export const ITEM_LIFETIME = 8;
 export const SUPER_MOVE_MULTIPLIER = 1.3;
 const SUPER_MAGNET_RADIUS = 200;
 const SUPER_MAGNET_SPEED = 800;
@@ -55,16 +56,19 @@ export type Enemy = {
   x: number; y: number; originX: number; originY: number; age: number; hp: number;
   type: EnemyType; phase: number; fire: number; drift: number; stop: number; grace: number;
   formationX: number; formationY: number; formationAge: number; volley: number; volleyDelay: number;
+  rush?: { vx: number; vy: number; speed: number; departing?: boolean };
+  bossSummon?: boolean;
 };
 type Point = { x: number; y: number };
 type Shot = Point & { damage: number };
 type PlayerBullet = Shot & { vx: number; vy: number; super?: boolean };
-type EnemyBullet = Point & { vx: number; vy: number; kind: "sting" | "radial" | "poison" | "boss" | "hunter" | "dust" | "drill" | "slash"; hp?: number; damage?: number; life?: number; sizeScale?: number };
+type EnemyBullet = Point & { vx: number; vy: number; kind: "sting" | "radial" | "poison" | "boss" | "hunter" | "dust" | "drill" | "slash"; hp?: number; damage?: number; life?: number; sizeScale?: number; bossAttack?: boolean; homingDelay?: number; turnRate?: number };
 type Item = Point & { kind: ItemKind; age: number; phase: number; attracted?: boolean; vx?: number; vy?: number };
 type Missile = Shot & { kind: "T" | "S"; vx: number; vy: number; straightFlight?: boolean };
 type Burst = Point & { age: number; radius: number; hit?: boolean; pickup?: boolean };
 type MiniSpiderLaunch = { x: number; y: number; delay: number; index: number; stage: number };
 export type World = {
+  training?: boolean;
   x: number; y: number; enemies: Enemy[]; bullets: PlayerBullet[]; enemyBullets: EnemyBullet[];
   items: Item[]; missiles: Missile[]; bursts: Burst[]; fire: number; spawn: number;
   queuedButterflies: number; groupX: number; elapsed: number; score: number;
@@ -74,11 +78,12 @@ export type World = {
   dropRates: { medal: number; bullet: number; missile: number; shield: number; bomb: number; power: number };
   soundEvents: SoundEvent[];
   miniSpiderQueue: MiniSpiderLaunch[]; poison: number; poisonTick: number;
-  superTime: number; superCooldown: number; invulnerable: number; hitEffect: number;
-  boss: Boss | null; stageStarted: number; victory: boolean; freeMode: boolean; freeLevel: number; jam: number; damageDebuff: number; powerTime: number; powerCooldown: number;
+  superTime: number; superCooldown: number; invulnerable: number; hitEffect: number; hitInvulnerable: number; bossContactCooldown: number;
+  boss: Boss | null; stageStarted: number; victory: boolean; freeMode: boolean; freeLevel: number; jam: number; moveSlow: number; damageDebuff: number; powerTime: number; powerCooldown: number;
 };
 
 const POISON_DART_SPEED = 340;
+const WASPER_HORNET_SPEED = 320 * .95;
 
 export function clamp(value: number, min: number, max: number) {
   return Math.max(min, Math.min(max, value));
@@ -115,8 +120,22 @@ export function freshWorld(random = Math.random): World {
     bulletCount: 1, tracking: 0, splash: 0, trackingFire: 0, splashFire: 0,
     shield: false, bombs: 3, bombEffect: 0, itemSpawn: itemDelay(random), dropRates, stage: 1,
     soundEvents: [], miniSpiderQueue: [], poison: 0, poisonTick: 0,
-    superTime: 0, superCooldown: 0, invulnerable: 0, hitEffect: 0, boss: null, stageStarted: 0, victory: false, freeMode: false, freeLevel: 1, jam: 0, damageDebuff: 0, powerTime: 0, powerCooldown: 0,
+    superTime: 0, superCooldown: 0, invulnerable: 0, hitEffect: 0, hitInvulnerable: 0, bossContactCooldown: 0, boss: null, stageStarted: 0, victory: false, freeMode: false, freeLevel: 1, jam: 0, moveSlow: 0, damageDebuff: 0, powerTime: 0, powerCooldown: 0,
   };
+}
+
+export function createTrainingWorld(stage: number, multiplier: number, loadout: {
+  bullet: number; tracking: number; splash: number; shield: boolean; bombs: number; health: number;
+}): World {
+  const world = freshWorld();
+  const boss = createBoss(stage);
+  boss.hp = boss.maxHp = Math.round(boss.maxHp * multiplier);
+  boss.y = 195;
+  return Object.assign(world, {
+    training: true, stage, boss, spawn: Infinity, itemSpawn: Infinity,
+    bulletCount: loadout.bullet, tracking: loadout.tracking, splash: loadout.splash,
+    shield: loadout.shield, bombs: loadout.bombs, health: loadout.health,
+  });
 }
 
 /** 벌 34%, 나비 30%, 파리 15%, 거미 13%, 풍뎅이와 모기 각각 4%. */
@@ -229,16 +248,20 @@ function damageEnemy(world: World, enemy: Enemy, random: () => number, damage = 
 }
 
 export const HIT_EFFECT_SECONDS = .32;
+export const HIT_INVULNERABILITY_SECONDS = 1.5;
 
-function takeHit(world: World) {
-  if (world.superTime > 0 || world.invulnerable > 0) return;
+function takeHit(world: World, damage = freeScale(world), lethal = false) {
+  if (world.superTime > 0 || world.invulnerable > 0 || world.hitInvulnerable > 0) return false;
   world.hitEffect = HIT_EFFECT_SECONDS;
   if (world.shield) {
     world.shield = false;
   } else {
-    world.health = Math.max(0, world.health - freeScale(world));
+    const previousHealth = world.health;
+    world.health = lethal ? 0 : Math.max(0, world.health - damage);
+    if (world.health < previousHealth) world.hitInvulnerable = HIT_INVULNERABILITY_SECONDS;
   }
   world.bursts.push({ x: world.x, y: world.y, age: 0, radius: 40 });
+  return true;
 }
 
 export const MISSILE_SWITCH_SECONDS = 2;
@@ -313,11 +336,13 @@ function collectItem(world: World, item: Item) {
   world.bursts.push({ x: world.x, y: world.y, age: 0, radius: 48, pickup: true });
 }
 
+export const BOMB_EFFECT_SECONDS = 1.8;
+
 /** 화면에 있는 적과 적 탄환을 정리하고 폭발 연출을 시작합니다. */
 export function activateBomb(world: World) {
   if (world.health <= 0 || world.bombs <= 0 || world.bombEffect > 0) return false;
   world.bombs--;
-  world.bombEffect = 1.8;
+  world.bombEffect = BOMB_EFFECT_SECONDS;
   world.invulnerable = Math.max(world.invulnerable ?? 0, 1);
   return true;
 }
@@ -331,10 +356,20 @@ function detonateBomb(world: World, random: () => number) {
   world.enemies = [];
   world.miniSpiderQueue = [];
   world.enemyBullets = [];
-  if (world.boss) { world.boss.dashing = false; world.boss.y = 195; world.boss.pattern = -1; world.boss.timer = 2.5; bossDamage(world, world.boss.maxHp * 0.15, world.boss.x, world.boss.y); }
+  if (world.boss) {
+    world.boss.dashing = false; world.boss.y = 195; world.boss.pattern = -1; world.boss.timer = 2.5;
+    world.boss.waitingForClear = true;
+    if (world.boss.raid) {
+      world.boss.x = world.boss.raid.homeX;
+      world.boss.raid = undefined;
+      world.boss.hazards = world.boss.hazards.filter(h => !h.aerial);
+    }
+    bossDamage(world, world.boss.maxHp * 0.07, world.boss.x, world.boss.y);
+  }
 }
 
 function fireEnemy(world: World, enemy: Enemy) {
+  const firstBullet = world.enemyBullets.length;
   if (enemy.type === 0) {
     world.enemyBullets.push({ x: enemy.x, y: enemy.y + 24, vx: 0, vy: 436.8, kind: "sting" });
     enemy.fire = 2.5;
@@ -353,6 +388,9 @@ function fireEnemy(world: World, enemy: Enemy) {
         vy: Math.sin(angle + offset) * POISON_DART_SPEED, kind: "poison" });
     }
     enemy.fire = 3;
+  }
+  if (enemy.bossSummon) {
+    for (let i = firstBullet; i < world.enemyBullets.length; i++) world.enemyBullets[i].bossAttack = true;
   }
 }
 
@@ -411,6 +449,7 @@ export function stepWorld(world: World, dt: number, input: { dx: number; dy: num
   world.stageStarted ??= 0;
   world.victory ??= false;
   world.jam = Math.max(0, (world.jam ?? 0) - dt);
+  world.moveSlow = Math.max(0, (world.moveSlow ?? 0) - dt);
   world.damageDebuff = Math.max(0, (world.damageDebuff ?? 0) - dt);
   world.powerCooldown = Math.max(0, (world.powerCooldown ?? 0) - dt);
   const previousPowerTime = world.powerTime ?? 0;
@@ -419,6 +458,14 @@ export function stepWorld(world: World, dt: number, input: { dx: number; dy: num
     world.powerCooldown = Math.max(0, 10 - Math.max(0, dt - previousPowerTime));
   }
   if (world.boss && world.boss.hp <= 0) {
+    if (world.training) {
+      world.bursts.push({ x: world.boss.x, y: world.boss.y, age: 0, radius: 150 });
+      world.boss = null;
+      world.enemyBullets = [];
+      world.enemies = [];
+      world.victory = true;
+      return;
+    }
     awardScore(world, BOSSES[world.stage - 1].score);
     if (world.health >= MAX_HEALTH) awardScore(world, 5000);
     else world.health = Math.min(MAX_HEALTH, world.health + 1);
@@ -468,28 +515,37 @@ export function stepWorld(world: World, dt: number, input: { dx: number; dy: num
   const superActive = world.superTime > 0;
   world.superCooldown = Math.max(0, world.superCooldown - dt);
   world.invulnerable = Math.max(0, world.invulnerable - dt);
+  world.hitInvulnerable = Math.max(0, (world.hitInvulnerable ?? 0) - dt);
+  world.bossContactCooldown = Math.max(0, (world.bossContactCooldown ?? 0) - dt);
   world.hitEffect = Math.max(0, (world.hitEffect ?? 0) - dt);
   world.slow = Math.max(0, world.slow - dt);
   const length = Math.hypot(input.dx, input.dy) || 1;
-  const moveMultiplier = superActive ? SUPER_MOVE_MULTIPLIER : 1;
+  const moveMultiplier = (superActive ? SUPER_MOVE_MULTIPLIER : 1) * (world.moveSlow > 0 ? 0.8 : 1);
   world.x = clamp(world.x + input.dx / length * 220 * moveMultiplier * dt, 38, WIDTH - 38);
   world.y = clamp(world.y + input.dy / length * 680 * moveMultiplier * dt, 145, HEIGHT - 48);
 
-  world.fire -= attackDt;
-  if (world.fire <= 0 && world.jam <= 0) {
+  // 공격 불가 상태에서는 발사 시간을 누적하지 않습니다.
+  const canFire = world.jam <= 0;
+  if (!canFire) world.fire = Math.max(0, world.fire);
+  else world.fire -= attackDt;
+  if (world.fire <= 0 && canFire) {
     if (superActive) fireSuperBullets(world);
     else firePlayerBullets(world, damageFactor);
     world.soundEvents.push("shot");
-    world.fire += superActive ? 0.0375 : 0.19 / (1 + world.bulletCount * 0.1);
+    world.fire = Math.max(0, world.fire + (superActive ? 0.0375 : 0.19 / (1 + world.bulletCount * 0.1)));
   }
-  if (!superActive && world.jam <= 0 && world.tracking > 0) {
+  if (!canFire) {
+    world.trackingFire = Math.max(0, world.trackingFire);
+    world.splashFire = Math.max(0, world.splashFire);
+  }
+  if (!superActive && canFire && world.tracking > 0) {
     world.trackingFire -= attackDt;
     if (world.trackingFire <= 0) {
       launchMissiles(world, "T", world.tracking);
       world.trackingFire = missileCooldown("T", world.tracking);
     }
   }
-  if (!superActive && world.jam <= 0 && world.splash > 0) {
+  if (!superActive && canFire && world.splash > 0) {
     world.splashFire -= attackDt;
     if (world.splashFire <= 0) {
       launchMissiles(world, "S", world.splash);
@@ -546,6 +602,30 @@ export function stepWorld(world: World, dt: number, input: { dx: number; dy: num
   for (const enemy of world.enemies) {
     enemy.age += dt;
     enemy.grace = Math.max(0, enemy.grace - dt);
+    if (enemy.rush) {
+      if (enemy.age < 2) {
+        const dx = world.x - enemy.x, dy = world.y - enemy.y;
+        const distance = Math.hypot(dx, dy) || 1;
+        const desiredX = dx / distance * enemy.rush.speed, desiredY = dy / distance * enemy.rush.speed;
+        const turn = Math.min(1, dt * 7);
+        enemy.rush.vx += (desiredX - enemy.rush.vx) * turn;
+        enemy.rush.vy += (desiredY - enemy.rush.vy) * turn;
+      } else if (!enemy.rush.departing) {
+        // 추적이 끝나면 현재 방향으로 속도를 유지하며 화면 밖으로 나갑니다.
+        const speed = Math.hypot(enemy.rush.vx, enemy.rush.vy);
+        if (speed > 1) {
+          enemy.rush.vx = enemy.rush.vx / speed * enemy.rush.speed;
+          enemy.rush.vy = enemy.rush.vy / speed * enemy.rush.speed;
+        } else {
+          enemy.rush.vx = 0;
+          enemy.rush.vy = enemy.y < HEIGHT / 2 ? -enemy.rush.speed : enemy.rush.speed;
+        }
+        enemy.rush.departing = true;
+      }
+      enemy.x += enemy.rush.vx * dt;
+      enemy.y += enemy.rush.vy * dt;
+      continue;
+    }
     if (enemy.type === 2) {
       if (enemy.fire <= 0 && enemy.y <= HEIGHT && enemy.volley === 0) {
         enemy.volley = 5; enemy.volleyDelay = 0; enemy.fire = 5;
@@ -601,19 +681,26 @@ export function stepWorld(world: World, dt: number, input: { dx: number; dy: num
   }
 
   if (world.boss) stepBoss(world, dt, random,
-    (x, y) => world.enemies.push(createEnemy(0, x, random, y, world.stage)),
-    (damage, lethal) => {
-      if (world.superTime > 0 || world.invulnerable > 0) return;
-      world.hitEffect = HIT_EFFECT_SECONDS;
-      if (lethal) {
-        if (world.shield) { world.shield = false; world.health = 1; }
-        else world.health = 0;
-      } else {
-        if (world.shield) takeHit(world);
-        else {
-          world.health = Math.max(0, world.health - damage);
-          world.bursts.push({ x: world.x, y: world.y, age: 0, radius: 40 });
-        }
+    (x, y, rush) => {
+      if (world.training && !rush) return;
+      const enemy = createEnemy(0, x, random, y, world.stage);
+      enemy.bossSummon = true;
+      if (rush) {
+        enemy.x = x;
+        const dx = world.x - enemy.x, dy = world.y - enemy.y;
+        const distance = Math.hypot(dx, dy) || 1;
+        enemy.fire = Infinity;
+        const speed = WASPER_HORNET_SPEED * .85;
+        enemy.rush = { vx: dx / distance * speed, vy: dy / distance * speed, speed };
+      }
+      world.enemies.push(enemy);
+    },
+    (damage, lethal, contact) => {
+      if (contact && world.bossContactCooldown > 0) return;
+      const shielded = world.shield;
+      if (takeHit(world, damage, lethal) && contact && shielded && !world.shield) {
+        // 한 번 막은 몸통 접촉이 바로 체력 피해로 이어지지 않게 합니다.
+        world.bossContactCooldown = HIT_INVULNERABILITY_SECONDS;
       }
     });
 
@@ -622,11 +709,9 @@ export function stepWorld(world: World, dt: number, input: { dx: number; dy: num
     world.bursts.push({ x, y, age: 0, radius: 20, hit: true });
     if (world.boss.dropCooldown <= 0) {
       const roll = random();
-      if (roll < .005) {
-        addItem(world, "bomb", x, y, random);
-        world.boss.dropCooldown = 1;
-      } else if (roll < (world.stage === 6 ? .025 * 1.15 : .025) + .005) {
-        const kinds: ItemKind[] = ["heart", "shield", "bullet", "missile", "power"];
+      const dropChance = .012 * (world.stage === 6 ? 1.15 : 1);
+      if (roll < dropChance) {
+        const kinds: ItemKind[] = ["bomb", "heart", "shield", "bullet", "missile", "power"];
         addItem(world, kinds[Math.floor(random() * kinds.length)], x, y, random);
         world.boss.dropCooldown = 1;
       }
@@ -693,8 +778,11 @@ export function stepWorld(world: World, dt: number, input: { dx: number; dy: num
     if (enemy.hp <= 0 || enemy.grace > 0 || Math.hypot(enemy.x - world.x, enemy.y - world.y) >= (enemy.type === 7 ? 42 : 38 * .85)) continue;
     if (superActive) { damageEnemy(world, enemy, random, enemy.hp); continue; }
     enemy.hp = 0;
+    if (enemy.rush) world.bursts.push({ x: enemy.x, y: enemy.y, age: 0, radius: 55 });
     if (enemy.type === 3) {
-      if (world.invulnerable <= 0) { world.slow = 2; world.hitEffect = HIT_EFFECT_SECONDS; }
+      if (world.invulnerable <= 0 && world.hitInvulnerable <= 0) {
+        world.slow = 2; world.hitEffect = HIT_EFFECT_SECONDS;
+      }
       world.bursts.push({ x: enemy.x, y: enemy.y, age: 0, radius: 45 });
     } else {
       takeHit(world);
@@ -711,29 +799,38 @@ export function stepWorld(world: World, dt: number, input: { dx: number; dy: num
     }
     if (bullet.kind === "hunter") {
       if ((bullet.hp ?? 0) <= 0) { bullet.x = -100; continue; }
+      bullet.life = (bullet.life ?? HUNTER_LIFETIME) - dt;
+      if (bullet.life <= 0) { bullet.x = -100; continue; }
       const dx = world.x - bullet.x, dy = world.y - bullet.y;
       const d = Math.hypot(dx, dy) || 1;
-      bullet.vx = dx / d * 480; bullet.vy = dy / d * 480;
+      if ((bullet.homingDelay ?? 0) > 0) {
+        bullet.homingDelay = Math.max(0, (bullet.homingDelay ?? 0) - dt);
+      } else if (bullet.turnRate) {
+        const current = Math.atan2(bullet.vy, bullet.vx);
+        const target = Math.atan2(dy, dx);
+        const difference = Math.atan2(Math.sin(target - current), Math.cos(target - current));
+        const angle = current + Math.max(-bullet.turnRate * dt, Math.min(bullet.turnRate * dt, difference));
+        bullet.vx = Math.cos(angle) * HUNTER_SPEED; bullet.vy = Math.sin(angle) * HUNTER_SPEED;
+      } else {
+        bullet.vx = dx / d * HUNTER_SPEED; bullet.vy = dy / d * HUNTER_SPEED;
+      }
     }
     bullet.x += bullet.vx * dt;
     bullet.y += bullet.vy * dt;
     const regularProjectile = bullet.kind === "sting" || bullet.kind === "poison" || bullet.kind === "radial";
     const projectilePadding = regularProjectile ? 8 * (ENEMY_PROJECTILE_SCALE - 1) : 8 * ((bullet.sizeScale ?? 1) - 1);
     if (Math.hypot(bullet.x - world.x, bullet.y - world.y) < 23 * .85 + projectilePadding) {
-      if (superActive || world.invulnerable > 0) { bullet.x = -100; continue; }
-      world.hitEffect = HIT_EFFECT_SECONDS;
+      if (superActive || world.invulnerable > 0 || world.hitInvulnerable > 0) { bullet.x = -100; continue; }
       if (bullet.kind === "dust") {
-        if (!world.shield) world.jam = 2;
+        if (!world.shield) { if (takeHit(world, 0)) { world.jam = 2; world.moveSlow = 1; } }
         else takeHit(world);
       } else if (bullet.kind === "poison") {
         if (world.shield) takeHit(world);
-        else { world.poison = 4; world.poisonTick = 0; }
+        else if (takeHit(world, 0)) { world.poison = 4; world.poisonTick = 0; }
       } else {
         const wasShielded = world.shield;
-        if (bullet.kind === "boss" && (bullet.damage ?? 1) > 1 && !world.shield && !superActive && world.invulnerable <= 0)
-          world.health = Math.max(0, world.health - (bullet.damage ?? 1));
-        else takeHit(world);
-        if (bullet.kind === "hunter" && !wasShielded && !superActive && world.invulnerable <= 0) {
+        const accepted = takeHit(world, bullet.kind === "boss" ? (bullet.damage ?? 1) : freeScale(world));
+        if (bullet.kind === "hunter" && accepted && !wasShielded) {
           world.slow = 2; world.damageDebuff = 2;
         }
       }
@@ -745,12 +842,17 @@ export function stepWorld(world: World, dt: number, input: { dx: number; dy: num
   if (world.poison > 0 && !superActive) {
     world.poisonTick += dt;
     while (world.poisonTick >= 1 && world.poison > 0) {
-      if (world.invulnerable <= 0) world.health = Math.max(0, world.health - 0.5 * freeMultiplier);
+      if (world.invulnerable <= 0 && world.hitInvulnerable <= 0) {
+        world.health = Math.max(0, world.health - 0.5 * freeMultiplier);
+        world.hitInvulnerable = HIT_INVULNERABILITY_SECONDS;
+        world.hitEffect = HIT_EFFECT_SECONDS;
+      }
       world.poison -= 1;
       world.poisonTick -= 1;
     }
   }
 
+  world.items = world.items.filter(item => item.age + dt < ITEM_LIFETIME);
   for (const item of world.items) {
     item.age += dt;
     const dx = world.x - item.x;
@@ -784,7 +886,9 @@ export function stepWorld(world: World, dt: number, input: { dx: number; dy: num
     }
   }
 
-  world.enemies = world.enemies.filter((enemy) => enemy.hp > 0 && enemy.y <= HEIGHT + 40);
+  world.enemies = world.enemies.filter((enemy) => enemy.hp > 0 && (enemy.rush
+    ? enemy.x >= -150 && enemy.x <= WIDTH + 150 && enemy.y >= -150 && enemy.y <= HEIGHT + 150
+    : enemy.y <= HEIGHT + 40));
   world.bullets = world.bullets.filter((bullet) => bullet.y > -20 && bullet.x > -20 && bullet.x < WIDTH + 20);
   world.enemyBullets = world.enemyBullets.filter((b) =>
     b.x > -15 && b.x < WIDTH + 15 && b.y > -15 && b.y < HEIGHT + 15);

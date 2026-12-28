@@ -6,6 +6,37 @@ import { BOSSES } from "./bosses";
 import { ENEMIES, MISSILE_SWITCH_SECONDS } from "./flyman-engine";
 
 const sections = ["플레이 방법", "적 정보", "아이템 설명"] as const;
+const bossPatterns: readonly (readonly string[])[] = [
+  [
+    "입에서 거대한 탄환을 부채꼴로 연속 발사합니다.",
+    "입에서 전방으로 레이저를 쏘며 주변에 탄환을 흩뿌립니다.",
+    "플레이어를 추적하는 호넷 30마리를 소환합니다. 호넷이 남아 있는 동안 와스퍼는 무적 보호막을 얻습니다.",
+  ],
+  [
+    "플레이어를 추적하는 독침 미사일을 연속으로 발사합니다.",
+    "양쪽 집게발에서 레이저를 쏘며 좌우로 훑습니다.",
+    "꼬리를 길게 뻗어 플레이어를 연속으로 찌릅니다.",
+  ],
+  [
+    "사방에 나선형으로 수많은 탄환을 발사합니다.",
+    "피해 감소 효과가 있는 보호막을 두르고 화면을 튕기며 공격합니다. 이후 잠시 기절합니다.",
+    "플레이어 주변에 물폭탄을 떨어뜨려 범위 피해를 줍니다.",
+  ],
+  [
+    "상공으로 날아가 잠시 사라진 뒤, 플레이어 주변을 폭격하는 미사일을 떨어뜨립니다.",
+    "여러 방향으로 매우 강력한 레이저를 펼쳐 회전시킵니다.",
+    "플레이어에게 빠르게 돌진하며 충돌 공격을 합니다.",
+  ],
+  [
+    "플레이어가 움직이는 방향으로 빠르게 강력한 검기를 불규칙적으로 발사합니다.",
+    "플레이어의 주변 시야를 어둡게 하고 탄환을 흩뿌립니다.",
+    "넓은 전방에 수많은 요정가루를 연속으로 뿌립니다. 요정가루에 맞으면 잠시 느려지고 공격할 수 없게 됩니다.",
+  ],
+  [
+    "다른 보스들의 공격을 무작위로 모방합니다. 이 공격은 더욱 강력합니다.",
+    "꼬리에서 즉사 레이저를 발사하며 좌우로 움직입니다.",
+  ],
+];
 const items = [
   { image: "super-star", name: "슈퍼스타", detail: "적 처치 시 드물게 등장합니다. 획득시 체력을 모두 회복하고 15초동안 무적이 됩니다. 이동속도가 증가하며 슈퍼 탄환을 빠르게 발사합니다.\n이 동안 적 출몰량이 증가하고 얻는 점수가 2배가 됩니다. 또한 근처 아이템이 자동으로 끌려오며 점수를 부여합니다. 종료 후 잠시 무적 상태가 되며 한동안 다시 획득할 수 없습니다." },
   { image: "medal", name: "금메달", detail: "적 처치 후 확률적으로 등장합니다. 획득하면 1,500점을 얻습니다." },
@@ -91,7 +122,13 @@ export default function GameGuide() {
       {section === 1 && BOSSES.map((boss, i) => <article className="guide-entry" key={boss.name}>
         <BossPortrait stage={i + 1} />
         <div><h3 className="guide-enemy-name">{boss.name}</h3><p>스테이지 {i + 1}의 보스입니다. 처치해야 다음 단계로 진행합니다.</p>
-          <span className="guide-points">처치 시 {boss.score.toLocaleString("ko-KR")}점</span></div>
+          <span className="guide-points">처치 시 {boss.score.toLocaleString("ko-KR")}점</span>
+          <ol className="guide-boss-patterns">
+            {bossPatterns[i].map((description, pattern) => <li key={pattern}>
+              <strong>공격 패턴 {pattern + 1}</strong> {description}
+            </li>)}
+          </ol>
+        </div>
       </article>)}
       {section === 2 && items.map(item => <article className="guide-entry" key={item.name}>
         <Sprite name={item.image} />

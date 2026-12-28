@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import "pretendard/dist/web/variable/pretendardvariable.css";
 import "@fontsource/noto-sans-kr/500.css";
 import "@fontsource/noto-sans-kr/600.css";
 import "./globals.css";
@@ -6,7 +7,7 @@ import { cn } from "@/lib/utils";
 import { AuthProvider } from "@/lib/supabase/auth-context";
 
 export const metadata: Metadata = {
-  title: "FLYMAN X | 플라이맨 아케이드",
+  title: "FLYMAN X | 탄막 슈팅 아케이드",
   description: "전투기를 조종해 적을 격추하고 점수에 도전하는 아케이드 슈팅 게임",
 };
 

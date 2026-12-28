@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import Image from "next/image";
-import { RELEASES } from "./releases";
+import { RELEASE_CATEGORIES, RELEASES } from "./releases";
 
 export function PatchNoteIcon() {
   return <svg viewBox="0 0 24 24" width="24" height="24" shapeRendering="crispEdges" aria-hidden="true">
@@ -29,19 +29,29 @@ export function PatchNotes() {
     <div className="patch-note-scroll" ref={scroll} tabIndex={0} aria-label="패치 내용">
     <article className="patch-note-content">
       <h3>{note.title}</h3>
-      {note.cards.slice().sort((a, b) =>
-        ["상향", "하향", "개선"].indexOf(a.status ?? "") - ["상향", "하향", "개선"].indexOf(b.status ?? "")
-      ).map(card => <section className="patch-entry" key={card.title}>
-        {card.image && <div className="patch-entry-image">
+      {[...RELEASE_CATEGORIES, undefined].map(category => {
+        const priority = (status?: string) => status === "상향 및 개선" ? 0 : ["상향", "하향", "개선"].indexOf(status ?? "");
+        const cards = note.cards.filter(card => card.category === category);
+        if (category !== "보스" || note.version !== "1.0.2") {
+          cards.sort((a, b) => priority(a.status) - priority(b.status));
+        }
+        if (!cards.length) return null;
+        return <section className="patch-category" key={category ?? "general"}>
+        {category && <h3>{category}</h3>}
+        {cards.map(card => <section className="patch-entry" key={card.title}>
+        {card.category !== "게임 시스템" && card.category !== "모바일 환경" && card.image && <div className="patch-entry-image">
           <Image src={`/game/pixel/${card.image}.png`} width={64} height={64} alt="" unoptimized />
         </div>}
         <div className="patch-entry-text">
-          {card.status && <div className="patch-entry-heading"><h4>{card.title}</h4>
-            <span className={`patch-status status-${card.status === "상향" ? "up" : card.status === "하향" ? "down" : "improved"}`}>{card.status}</span>
-          </div>}
-          <p>{card.description}</p>
+          <div className="patch-entry-heading"><h4>{card.title}</h4>
+            {card.status && <span
+              className={`patch-status status-${card.status === "상향" || card.status === "상향 및 개선" ? "up" : card.status === "하향" ? "down" : "improved"}`}>{card.status}</span>}
+          </div>
+          <ul className="patch-points">{card.points.map(point => <li key={point}>{point}</li>)}</ul>
         </div>
       </section>)}
+        </section>;
+      })}
       <p className="patch-contact">문의 : <a href="mailto:semin7301@gmail.com">semin7301@gmail.com</a></p>
     </article>
     </div>

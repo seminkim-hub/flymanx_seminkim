@@ -12,12 +12,16 @@ import { GameResult, type RunResult, type SaveStatus } from "./game-result";
 import { BOSSES } from "./bosses";
 import { drawBoss } from "./boss-art";
 import { drawBossProjectile } from "./boss-effects";
+import { drawPlayerFlight } from "./player-flight";
+import { drawAnimatedEnemy } from "./enemy-animation";
 import hudStyles from "./stage-hud.module.css";
 import type { MyRecords } from "@/lib/scores";
 import { canSaveScore } from "@/lib/scores-auth";
-import { clamp, ENEMIES, ENEMY_PROJECTILE_SCALE, freshWorld, HEIGHT, HIT_EFFECT_SECONDS, itemLetter, MAX_BOMBS, MAX_HEALTH, MAX_MISSILES, POWER_SECONDS, STAGES, SUPER_MOVE_MULTIPLIER, SUPER_SECONDS, stepWorld, activateBomb, WIDTH, type SoundEvent } from "./flyman-engine";
+import { clamp, createTrainingWorld, ENEMIES, ENEMY_PROJECTILE_SCALE, freshWorld, HEIGHT, HIT_EFFECT_SECONDS, itemLetter, MAX_BOMBS, MAX_HEALTH, MAX_MISSILES, POWER_SECONDS, STAGES, SUPER_MOVE_MULTIPLIER, SUPER_SECONDS, stepWorld, activateBomb, WIDTH, type SoundEvent } from "./flyman-engine";
+import { BossTrainingSetup } from "./boss-training-setup";
+import { formatTrainingTime, TRAINING_DIFFICULTIES, type TrainingSettings } from "./training-config";
 
-type Mode = "start" | "playing" | "paused" | "confirm-quit" | "settings" | "over";
+type Mode = "start" | "playing" | "paused" | "confirm-quit" | "settings" | "over" | "training-result";
 type Preferences = { theme: "dark" | "light"; volume: number; sfxVolume: number };
 const DEFAULT_PREFERENCES: Preferences = { theme: "dark", volume: 3, sfxVolume: 3 };
 const PREFERENCES_KEY = "flyman-preferences-v2";
@@ -76,7 +80,7 @@ function GameDialog({ title, onClose, children }: {
     dialog.showModal();
     return () => dialog.close();
   }, []);
-  return <dialog ref={ref} className={title === "게임 가이드" || title === "패치노트" || title === "CREDITS" ? "game-dialog guide-dialog" : title === "대시보드" ? "game-dialog guide-dialog dashboard-dialog" : title === "환경설정" ? "game-dialog settings-dialog" : "game-dialog"} aria-label={title}
+  return <dialog ref={ref} className={title === "서바이벌 모드" ? "game-dialog notice-dialog" : title === "게임 가이드" || title === "패치노트" || title === "CREDITS" ? "game-dialog guide-dialog" : title === "대시보드" ? "game-dialog guide-dialog dashboard-dialog" : title === "환경설정" ? "game-dialog settings-dialog" : "game-dialog"} aria-label={title}
     onCancel={(event) => { event.preventDefault(); onClose(); }}>
     <button className="dialog-close" type="button" onClick={onClose} aria-label="닫기">×</button>
     <h2>{title}</h2>
@@ -88,7 +92,7 @@ const spriteNames = [
   "player", "bee", "butterfly", "beetle", "fly", "mosquito", "spider", "mini-spider", "deermon",
   "bullet-shot", "sting", "radial", "poison", "tracking", "splash", "shield-ring",
   "medal", "box-bullet", "box-T", "box-H", "shield", "heal-pack", "bomb", "super-star", "power",
-  "boss-1", "boss-2", "boss-2-body", "boss-3", "boss-4", "boss-5", "boss-6",
+  "boss-1", "boss-2", "boss-2-body", "boss-2-tail", "boss-3", "boss-4", "boss-5", "boss-6",
 ];
 
 function drawExplosion(ctx: CanvasRenderingContext2D, x: number, y: number, age: number, radius: number, hit?: boolean, pickup?: boolean) {
@@ -171,6 +175,14 @@ export default function FlymanGame() {
   const [patchNotesOpen, setPatchNotesOpen] = useState(false);
   const [creditsOpen, setCreditsOpen] = useState(false);
   const [mode, setMode] = useState<Mode>("start");
+  const [titlePage, setTitlePage] = useState<"main" | "modes" | "practice">("main");
+  const [survivalNotice, setSurvivalNotice] = useState(false);
+  const [practiceStage, setPracticeStage] = useState<number | null>(null);
+  const trainingRun = useRef<{ settings: TrainingSettings; id: string; userId: string | null; attempted: boolean } | null>(null);
+  const [trainingActive, setTrainingActive] = useState(false);
+  const [trainingMs, setTrainingMs] = useState(0);
+  const [trainingResult, setTrainingResult] = useState<{ completed: boolean; timeMs: number } | null>(null);
+  const [trainingSaveStatus, setTrainingSaveStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [guideOpen, setGuideOpen] = useState(false);
   const [homeSettings, setHomeSettings] = useState(false);
   const [score, setScore] = useState(0);
@@ -540,6 +552,13 @@ export default function FlymanGame() {
   }, [mode, user?.id, saveScore]);
 
   const start = useCallback(() => {
+    trainingRun.current = null;
+    setTrainingActive(false);
+    setTrainingMs(0);
+    setTrainingResult(null);
+    setTrainingSaveStatus("idle");
+    setTitlePage("main");
+    setPracticeStage(null);
     titleAudioRef.current?.pause();
     run.current = { id: crypto.randomUUID(), userId };
     setPlayedSignedIn(!!userId);
@@ -573,6 +592,51 @@ export default function FlymanGame() {
     playMusic(true);
   }, [changeTrack, playMusic, stopBoom, stopSounds, userId]);
 
+  const startTraining = useCallback((settings: TrainingSettings) => {
+    start();
+    run.current = null;
+    trainingRun.current = { settings, id: crypto.randomUUID(), userId, attempted: false };
+    const difficulty = TRAINING_DIFFICULTIES.find(item => item.id === settings.difficulty)!;
+    world.current = createTrainingWorld(settings.stage, difficulty.multiplier, settings.loadout);
+    setTrainingActive(true);
+    setStage(settings.stage);
+    setHealth(settings.loadout.health);
+    setBombs(settings.loadout.bombs);
+    setLoadout({ bullet: settings.loadout.bullet, tracking: settings.loadout.tracking,
+      splash: settings.loadout.splash, shield: settings.loadout.shield });
+    setBossActive(true);
+  }, [start, userId]);
+
+  const restartGame = () => {
+    const settings = trainingRun.current?.settings;
+    if (settings) startTraining(settings);
+    else start();
+  };
+
+  const saveTraining = useCallback(async () => {
+    const session = trainingRun.current;
+    if (!session || !trainingResult?.completed || !session.userId || session.userId !== userId) return;
+    session.attempted = true;
+    setTrainingSaveStatus("saving");
+    try {
+      const response = await fetch("/api/boss-training", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ run_id: session.id, boss_stage: session.settings.stage,
+          difficulty: session.settings.difficulty, clear_time_ms: trainingResult.timeMs }),
+      });
+      if (!response.ok) throw new Error("연습 시간 저장 실패");
+      if (trainingRun.current === session) setTrainingSaveStatus("saved");
+    } catch {
+      if (trainingRun.current === session) setTrainingSaveStatus("error");
+    }
+  }, [trainingResult, userId]);
+
+  useEffect(() => {
+    if (mode === "training-result" && trainingResult?.completed && trainingRun.current &&
+      !trainingRun.current.attempted && trainingRun.current.userId && trainingRun.current.userId === userId)
+      void saveTraining();
+  }, [mode, trainingResult, userId, saveTraining]);
+
   const pause = useCallback(() => {
     stopBoom();
     stopSounds();
@@ -584,6 +648,11 @@ export default function FlymanGame() {
 
   const confirmQuit = () => {
     const w = world.current;
+    if (trainingRun.current) {
+      setTrainingResult({ completed: false, timeMs: Math.round(w.elapsed * 1000) });
+      setMode("training-result");
+      return;
+    }
     setEndedEarly(true);
     setResult({ score: w.score, stage: w.stage, play_time_seconds: Math.max(1, Math.ceil(w.elapsed)) });
     setMode("over");
@@ -595,6 +664,11 @@ export default function FlymanGame() {
   }, [playMusic]);
 
   const goHome = () => {
+    trainingRun.current = null;
+    setTrainingActive(false);
+    setTrainingResult(null);
+    setTitlePage("main");
+    setPracticeStage(null);
     stopBoom();
     stopSounds();
     audioRef.current?.pause();
@@ -602,6 +676,17 @@ export default function FlymanGame() {
     changeTrack(false, false);
     if (audioRef.current) audioRef.current.currentTime = 0;
     setMode("start");
+  };
+
+  const restartFromPause = () => {
+    const stage = trainingRun.current?.settings.stage;
+    if (stage === undefined) {
+      restartGame();
+      return;
+    }
+    goHome();
+    setTitlePage("practice");
+    setPracticeStage(stage);
   };
 
   useEffect(() => {
@@ -643,6 +728,14 @@ export default function FlymanGame() {
     let lastPower = 0;
     let lastLoadout = "";
     let lastBoss = !!world.current.boss;
+    let impactActive = false;
+    const stageElement = canvas.parentElement;
+    const clearImpact = () => {
+      stageElement?.style.removeProperty("--impact-x");
+      stageElement?.style.removeProperty("--impact-y");
+      stageElement?.style.removeProperty("--impact-scale");
+      impactActive = false;
+    };
     const draw = (id: string, x: number, y: number, w: number, h: number) => {
       const image = sprites.current[id];
       if (image?.complete && image.naturalWidth) {
@@ -664,6 +757,10 @@ export default function FlymanGame() {
         stepWorld(w, slice, input);
         remaining -= slice;
       } while (remaining > 0);
+      if (trainingRun.current) setTrainingMs(previous => {
+        const current = Math.floor(w.elapsed * 10) * 100;
+        return previous === current ? previous : current;
+      });
       const enemyDeaths = w.soundEvents.filter(event => event === "enemyDie").length;
       const enemyDeathScale = enemyDeaths > 3 ? Math.sqrt(3 / enemyDeaths) : 1;
       let playedEnemyDeaths = 0;
@@ -704,6 +801,14 @@ export default function FlymanGame() {
         setLoadout({ bullet: w.bulletCount, tracking: w.tracking, splash: w.splash, shield: w.shield });
       }
 
+      const impact = w.boss?.bounce?.shake ?? 0;
+      if (impact > 0 && stageElement) {
+        const strength = Math.min(1, impact / .2);
+        stageElement.style.setProperty("--impact-x", `${Math.sin(impact * 130) * 4 * strength}px`);
+        stageElement.style.setProperty("--impact-y", `${Math.cos(impact * 115) * 4 * strength}px`);
+        stageElement.style.setProperty("--impact-scale", "1.02");
+        impactActive = true;
+      } else if (impactActive) clearImpact();
       ctx.clearRect(0, 0, WIDTH, HEIGHT);
       for (const bullet of w.bullets) {
         if (bullet.super) { drawSuperShot(ctx, bullet.x, bullet.y, bullet.vx, bullet.vy); continue; }
@@ -729,7 +834,8 @@ export default function FlymanGame() {
       }
       for (const enemy of w.enemies) {
         const size = (enemy.type === 6 ? 36 : enemy.type === 7 ? 100 : 70) * .85;
-        draw(ENEMIES[enemy.type].id, enemy.x, enemy.y, size, size);
+        const id = ENEMIES[enemy.type].id;
+        drawAnimatedEnemy(ctx, sprites.current[id], id, enemy.x, enemy.y, size, w.elapsed, enemy.phase);
       }
       for (const item of w.items) {
         if (item.kind === "super") {
@@ -789,31 +895,19 @@ export default function FlymanGame() {
         }
         ctx.restore();
       }
-      if (w.shield) draw("shield-ring", w.x, w.y, 92, 112);
-      if (w.invulnerable > 0) {
-        ctx.save();
-        ctx.strokeStyle = `rgba(255, 65, 72, ${0.55 + Math.sin(w.elapsed * 12) * 0.25})`;
-        ctx.lineWidth = 5;
-        ctx.beginPath();
-        ctx.ellipse(w.x, w.y, 43, 53, 0, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.restore();
-      }
       ctx.save();
-      if (w.invulnerable > 0) ctx.globalAlpha = Math.sin(w.elapsed * 18) > 0 ? 1 : 0.3;
+      ctx.translate(w.x, w.y);
       const hitStrength = clamp((w.hitEffect ?? 0) / HIT_EFFECT_SECONDS, 0, 1);
       const shake = hitStrength > 0 ? Math.sin((HIT_EFFECT_SECONDS - w.hitEffect) * 95) * 6 * hitStrength : 0;
-      draw("player", w.x + shake, w.y, 70 * .85, 88 * .85);
-      if (hitStrength > 0) {
-        ctx.save();
-        ctx.globalAlpha *= .65 * hitStrength;
-        ctx.filter = "sepia(1) saturate(5) hue-rotate(315deg)";
-        draw("player", w.x + shake, w.y, 70 * .85, 88 * .85);
-        ctx.restore();
-      }
+      drawPlayerFlight(ctx, sprites.current.player, {
+        age: w.elapsed, neonShield: w.shield,
+        neonImage: sprites.current["shield-ring"], angelShield: w.invulnerable > 0,
+        opacity: w.invulnerable > 0 || w.hitInvulnerable > 0 ? (Math.sin(w.elapsed * 18) > 0 ? 1 : .3) : 1,
+        shake, hitStrength,
+      });
       ctx.restore();
       if (w.boss) drawBoss(ctx, w.boss, w.stage, w.x, w.y,
-        sprites.current[`boss-${w.stage}`], sprites.current["boss-2-body"]);
+        sprites.current[`boss-${w.stage}`], sprites.current["boss-2-body"], sprites.current["boss-2-tail"]);
       if (w.bombEffect > 0) drawBombEffect(ctx, w.bombEffect);
       if (w.health <= 0 || w.victory) {
         stopBoom();
@@ -821,6 +915,13 @@ export default function FlymanGame() {
         pressedKeys.clear();
         dragging.current = null;
         audioRef.current?.pause();
+        if (trainingRun.current) {
+          const timeMs = Math.max(1, Math.round(w.elapsed * 1000));
+          setTrainingMs(timeMs);
+          setTrainingResult({ completed: w.victory, timeMs });
+          setMode("training-result");
+          return;
+        }
         setResult({ score: w.score, stage: w.stage, play_time_seconds: Math.max(1, Math.ceil(w.elapsed)) });
         setVictory(w.victory);
         setMode("over");
@@ -831,6 +932,7 @@ export default function FlymanGame() {
     frame = requestAnimationFrame(tick);
     return () => {
       cancelAnimationFrame(frame);
+      if (impactActive) clearImpact();
       window.removeEventListener("keydown", keydown);
       window.removeEventListener("keyup", keyup);
       window.removeEventListener("blur", blur);
@@ -867,14 +969,36 @@ export default function FlymanGame() {
               <span className="sr-only">FLYMAN X</span>
               <Image src="/game/pixel/title.png" alt="" width={49} height={11} priority unoptimized />
             </h1>
+            {titlePage === "main" && <>
             <Image className="title-plane" src="/game/pixel/player.png" alt="플라이맨 전투기" width={32} height={40} priority unoptimized />
             <div className="title-actions">
-              <button className="start-button" type="button" disabled={authLoading} onClick={start}>게임 플레이</button>
+              <button className="start-button" type="button" disabled={authLoading} onClick={() => setTitlePage("modes")}>게임 플레이</button>
               <button className="guide-button" type="button" onClick={() => setGuideOpen(true)}>게임 가이드</button>
               <button className="guide-button" type="button" onClick={() => setHomeSettings(true)}>환경설정</button>
               <AccountMenu />
             </div>
+            </>}
+            {titlePage === "modes" && <div className="title-selection">
+              <h2>게임 모드 선택</h2>
+              <button type="button" onClick={start} disabled={authLoading}>스토리 모드</button>
+              <button type="button" onClick={() => setSurvivalNotice(true)}>서바이벌 모드</button>
+              <button type="button" onClick={() => { setPracticeStage(null); setTitlePage("practice"); }}>연습 모드</button>
+              <button className="selection-back" type="button" onClick={() => setTitlePage("main")}>돌아가기</button>
+            </div>}
+            {titlePage === "practice" && <div className="title-selection practice-selection">
+              <h2>연습 모드</h2>
+              <p>연습할 보스를 선택하세요.</p>
+              <div className="practice-grid">
+                {BOSSES.map((boss, index) => <button key={boss.name} type="button"
+                  aria-pressed={practiceStage === index + 1} onClick={() => setPracticeStage(index + 1)}>
+                  <Image src={`/game/pixel/boss-${index + 1}.png`} width={64} height={64} alt="" unoptimized />
+                  <span>{index + 1}단계</span><strong>{boss.name}</strong>
+                </button>)}
+              </div>
+              <button className="selection-back" type="button" onClick={() => setTitlePage("modes")}>돌아가기</button>
+            </div>}
           </div>
+          {titlePage === "main" && <>
           <button className="dashboard-tab" type="button" onClick={() => setDashboardOpen(true)} aria-label="대시보드 열기">
             <TrophyIcon /><span>대시보드</span>
           </button>
@@ -889,6 +1013,7 @@ export default function FlymanGame() {
                 <path fill="#8b4c27" d="M5 4h6v3H5z M5 11h6v2H5z" />
               </svg><strong>크레딧</strong>
             </button>
+          </>}
           <footer className="title-footer">
             <span>FLYMAN X Ver.{GAME_VERSION}</span>
             <span>Copyright &amp; Powered by Semin Kim</span>
@@ -897,7 +1022,7 @@ export default function FlymanGame() {
           <div className="stage-hud">
             <button className="hud-pause" type="button" onClick={pause} disabled={mode !== "playing"} aria-label="일시정지">Ⅱ</button>
             <div className={hudStyles.scoreArea}>
-              <div className={`hud-score ${hudStyles.scoreBox}`}><span>Score</span><strong>{String(score).padStart(6, "0")}</strong></div>
+              <div className={`hud-score ${hudStyles.scoreBox}`}><span>{trainingActive ? "TIME" : "Score"}</span><strong>{trainingActive ? formatTrainingTime(trainingMs) : String(score).padStart(6, "0")}</strong></div>
               <LoadoutDisplay loadout={loadout} />
             </div>
           <div className={hudStyles.center}>
@@ -986,8 +1111,29 @@ export default function FlymanGame() {
           </button>
           {mode === "over" && result && <GameResult result={result} signedIn={playedSignedIn} endedEarly={endedEarly} victory={victory}
             status={saveStatus} records={records} retry={() => void saveScore()} restart={start} home={goHome} />}
+          {mode === "training-result" && trainingResult && <div className="training-result-overlay">
+            <section className="training-result-card" aria-label="보스 연습 결과">
+              <h2>{trainingResult.completed ? "보스 처치 완료" : "연습 종료"}</h2>
+              {trainingRun.current && <div className="training-result-boss">
+                <Image src={`/game/pixel/boss-${trainingRun.current.settings.stage}.png`} alt="" width={40} height={40} unoptimized />
+                <span>{BOSSES[trainingRun.current.settings.stage - 1].name}</span>
+              </div>}
+              <strong className="training-result-time">{formatTrainingTime(trainingResult.timeMs)}</strong>
+              {trainingResult.completed && <p role="status">{!trainingRun.current?.userId ? "로그인하면 연습 시간이 저장됩니다." :
+                trainingSaveStatus === "saving" ? "저장 중" : trainingSaveStatus === "saved" ? "저장 완료" :
+                trainingSaveStatus === "error" ? "저장 실패" : "저장 대기 중"}</p>}
+              {trainingSaveStatus === "error" && <button onClick={() => void saveTraining()}>다시 저장</button>}
+              <div className="training-actions"><button onClick={restartGame}>다시하기</button><button onClick={goHome}>메인화면</button></div>
+            </section>
+          </div>}
         </>}
       </section>
+      {practiceStage !== null && <BossTrainingSetup key={practiceStage} stage={practiceStage}
+        onClose={() => setPracticeStage(null)} onStart={startTraining} />}
+      {survivalNotice && <GameDialog title="서바이벌 모드" onClose={() => setSurvivalNotice(false)}>
+        <p className="notice-description">준비 중입니다.</p>
+        <button className="notice-confirm" type="button" onClick={() => setSurvivalNotice(false)}>확인</button>
+      </GameDialog>}
       {guideOpen && <GameDialog title="게임 가이드" onClose={() => setGuideOpen(false)}>
         <GameGuide />
       </GameDialog>}
@@ -1010,8 +1156,8 @@ export default function FlymanGame() {
             <div className="patch-entry-text">
               <h4>Music &amp; SFX Integration</h4>
               <p>Semin Kim</p>
-              <p>Main Title SoundTrack : 김세민 - &lt;SC FUTURE&gt;</p>
-              <p>In-Game SoundTrack : 김세민 - &lt;Whole lotta bad&gt;</p>
+              <p>Main Title SoundTrack : 김세민 - &lt;To The FUTURE&gt;</p>
+              <p>In-Game SoundTrack : 김세민 - &lt;Whole Lotta Bad&gt;</p>
               <p>Super Mode SoundTrack : CURRY THE FREEMAN - Bands (Instrumental)</p>
             </div>
           </div>
@@ -1033,7 +1179,7 @@ export default function FlymanGame() {
         <div className="dialog-actions">
           <button onClick={resume}>계속하기</button>
           <button onClick={() => setMode("confirm-quit")}>그만하기</button>
-          <button onClick={start}>다시하기</button>
+          <button onClick={restartFromPause}>다시하기</button>
           <button onClick={goHome}>메인 화면으로</button>
           <button onClick={() => setMode("settings")}>환경설정</button>
         </div>

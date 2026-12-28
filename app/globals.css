@@ -7,7 +7,7 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: Arial, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  --font-sans: "Pretendard Variable", "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
   --font-mono: ui-monospace, monospace;
   --font-heading: var(--font-sans);
   --color-sidebar-ring: var(--sidebar-ring);
@@ -49,7 +49,7 @@
 }
 
 body {
-  font-family: Arial, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  font-family: "Pretendard Variable", "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
 }
 
 :root {
@@ -227,7 +227,7 @@ body { color: #f6efcb; }
   background: #563a15e8;
   border: 1px solid #ffd65c;
   padding: .3em .65em;
-  font: 700 clamp(9px, 2cqw, 16px) "Noto Sans KR", sans-serif;
+  font: 700 clamp(9px, 2cqw, 16px) "Pretendard Variable", "Noto Sans KR", sans-serif;
   white-space: nowrap;
   display: grid;
   gap: .3em;
@@ -262,7 +262,7 @@ body { color: #f6efcb; }
   background: #422817dc;
   color: #ffe3a3;
   border: 1px solid #b87536;
-  font: 600 clamp(10px, 2.4cqw, 16px) "Noto Sans KR", sans-serif;
+  font: 600 clamp(10px, 2.4cqw, 16px) "Pretendard Variable", "Noto Sans KR", sans-serif;
   white-space: nowrap;
   pointer-events: none;
 }
@@ -274,7 +274,7 @@ body { color: #f6efcb; }
   color: #ffe3a3;
   background: #422817dc;
   border-block: 2px solid #dc883b;
-  font: 600 clamp(16px, 4cqw, 28px) "Noto Sans KR", sans-serif;
+  font: 600 clamp(16px, 4cqw, 28px) "Pretendard Variable", "Noto Sans KR", sans-serif;
   pointer-events: none;
   z-index: 3;
   animation: stage-notice 3s both;
@@ -352,12 +352,67 @@ body { color: #f6efcb; }
   background: #e3ac3e;
   color: #252719;
   box-shadow: 0 4px 0 #865321, 0 6px 0 #15231c;
-  font: 600 clamp(16px, 4cqw, 26px) / 1.2 "Noto Sans KR", sans-serif;
+  font: 600 clamp(16px, 4cqw, 26px) / 1.2 "Pretendard Variable", "Noto Sans KR", sans-serif;
   white-space: nowrap;
   cursor: pointer;
 }
 .title-actions button:hover { background: #ffd16b; }
 .title-actions button:active { box-shadow: 0 1px 0 #865321; }
+.title-selection {
+  position: absolute;
+  top: 34%;
+  bottom: 9%;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 82%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: clamp(6px, 2cqw, 12px);
+  pointer-events: auto;
+  color: #ffe5ad;
+  text-align: center;
+  overflow-y: auto;
+}
+.title-selection h2 {
+  margin: 0 0 4px;
+  font-size: clamp(18px, 5cqw, 30px);
+  text-shadow: 2px 2px #392414;
+}
+.title-selection p { margin: 0; font-size: clamp(12px, 3.4cqw, 18px); }
+.title-selection button {
+  background: #704021;
+  color: #ffe5ad;
+  border: 2px solid #e89b43;
+  box-shadow: inset 0 2px #ffbc6355;
+  padding: .55em .8em;
+  font: 600 clamp(15px, 4cqw, 23px) / 1.2 "Pretendard Variable", "Noto Sans KR", sans-serif;
+  cursor: pointer;
+}
+.title-selection button:hover, .title-selection button[aria-pressed="true"] { background: #965724; }
+.title-selection button:focus-visible { outline: 2px solid #fff0b8; outline-offset: 2px; }
+.title-selection .selection-back {
+  align-self: center;
+  background: #39291f;
+  font-size: clamp(13px, 3.3cqw, 18px);
+}
+.practice-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(5px, 1.5cqw, 9px);
+}
+.practice-grid button {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  padding: 4px;
+  font-size: clamp(12px, 3cqw, 17px);
+}
+.practice-grid img {
+  width: clamp(30px, 12cqw, 64px);
+  height: auto;
+  image-rendering: pixelated;
+}
 .title-actions .start-button, .title-actions .guide-button {
   font-weight: 500;
   letter-spacing: .035em;
@@ -378,7 +433,7 @@ body { color: #f6efcb; }
   border-radius: 999px;
   background: #fff;
   color: #303238;
-  font: 500 clamp(11px, 2.6cqw, 17px) / 1.2 "Noto Sans KR", sans-serif;
+  font: 500 clamp(11px, 2.6cqw, 17px) / 1.2 "Pretendard Variable", "Noto Sans KR", sans-serif;
   box-shadow: 0 2px 4px #15231c66;
   cursor: pointer;
   opacity: 1;
@@ -392,7 +447,7 @@ body { color: #f6efcb; }
   padding: 20px;
   background: linear-gradient(#102417a6, #102417d9), url("/game/pixel/jungle.png") center / 340px auto;
   image-rendering: pixelated;
-  font-family: "Noto Sans KR", sans-serif;
+  font-family: "Pretendard Variable", "Noto Sans KR", sans-serif;
 }
 .auth-panel {
   position: relative;
@@ -411,14 +466,14 @@ body { color: #f6efcb; }
 .auth-panel h1 { margin: 0; font-size: 22px; font-weight: 600; }
 .auth-panel p { margin: 0 0 8px; font-size: 14px; font-weight: 500; }
 .auth-close { position: absolute; top: 8px; right: 8px; width: 30px; height: 30px; color: #ffe3a3; background: #704021; border: 2px solid #dc883b; cursor: pointer; font-size: 21px; line-height: 1; }
-.auth-google { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 42px; border: 1px solid #dadce0; border-radius: 999px; background: #fff; color: #303238; font: 500 15px "Noto Sans KR", sans-serif; }
+.auth-google { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 42px; border: 1px solid #dadce0; border-radius: 999px; background: #fff; color: #303238; font: 500 15px "Pretendard Variable", "Noto Sans KR", sans-serif; }
 .auth-google img { mix-blend-mode: multiply; }
 .auth-google:not(:disabled) { cursor: pointer; }
 .profile-trigger {
   display: flex; align-items: center; gap: .5em; max-width: min(58vw, 230px); justify-self: center; margin-top: 8px;
   padding: .25em .8em .25em .3em; border: 1px solid #dadce0; border-radius: 999px;
   background: #fff; color: #303238; cursor: pointer; box-shadow: 0 2px 4px #15231c66;
-  font: 500 clamp(11px, 2.6cqw, 17px) / 1.2 "Noto Sans KR", sans-serif;
+  font: 500 clamp(11px, 2.6cqw, 17px) / 1.2 "Pretendard Variable", "Noto Sans KR", sans-serif;
 }
 .profile-trigger img, .profile-initial { width: 2em; height: 2em; border-radius: 50%; object-fit: cover; flex: none; }
 .profile-initial { display: grid; place-items: center; color: white; background: #80502c; }
@@ -428,7 +483,7 @@ body { color: #f6efcb; }
   position: fixed; inset: 0; margin: auto; padding: 0; width: min(340px, 90vw);
   max-height: 90dvh; overflow: auto; border: 3px solid #dc883b; border-radius: 16px;
   background: #452919; color: #ffe3a3; box-shadow: 0 0 0 3px #302016, 0 7px 0 #302016;
-  font-family: "Noto Sans KR", sans-serif;
+  font-family: "Pretendard Variable", "Noto Sans KR", sans-serif;
 }
 .account-dialog::backdrop { background: #21120dc2; }
 .account-dialog-content {
@@ -439,7 +494,7 @@ body { color: #f6efcb; }
 .account-dialog-content p { margin: 0; font-size: 14px; overflow-wrap: anywhere; }
 .account-dialog .account-dialog-action {
   width: 100%; min-height: 42px; padding: 8px 12px; border: 2px solid #dc883b;
-  background: #704021; color: #ffe3a3; cursor: pointer; font: 600 15px "Noto Sans KR", sans-serif;
+  background: #704021; color: #ffe3a3; cursor: pointer; font: 600 15px "Pretendard Variable", "Noto Sans KR", sans-serif;
 }
 .account-dialog .account-dialog-action:hover { background: #86502a; }
 .account-dialog .account-dialog-close {
@@ -485,7 +540,7 @@ button:focus-visible { outline: 3px solid #fff2b1; outline-offset: 3px; }
   border: 2px solid #dc883b;
   box-shadow: inset 0 2px #f2aa57, inset 0 -3px #3d2317, 0 2px #3d2317;
   border-radius: 0;
-  font-family: "Noto Sans KR", sans-serif;
+  font-family: "Pretendard Variable", "Noto Sans KR", sans-serif;
   font-weight: 600;
   text-shadow: none;
   height: 100%;
@@ -516,7 +571,7 @@ button:focus-visible { outline: 3px solid #fff2b1; outline-offset: 3px; }
   background: #33251eea;
   border: 1px solid #dc883b;
   box-shadow: inset 2px 0 #985625, 0 2px #302016;
-  font: 600 clamp(8px, 1.65cqw, 13px) / 1.2 "Noto Sans KR", sans-serif;
+  font: 600 clamp(8px, 1.65cqw, 13px) / 1.2 "Pretendard Variable", "Noto Sans KR", sans-serif;
 }
 .loadout-row { display: grid; grid-template-columns: 3.5cqw minmax(0, 1fr) auto; align-items: center; gap: .35cqw; }
 .loadout-row img { width: 3.5cqw; height: 3.5cqw; image-rendering: pixelated; }
@@ -531,7 +586,7 @@ button:focus-visible { outline: 3px solid #fff2b1; outline-offset: 3px; }
 .power-gauge { background: #38264d; border-color: #c18cf3; }
 .power-gauge > div { background: linear-gradient(90deg, #e8a51d, #ffe878); }
 .hud-score { font-weight: 500; letter-spacing: .035em; text-shadow: 1px 1px #382014; }
-.hud-score strong { color: #ffdb65; font: 500 1.35em ui-monospace, "Noto Sans KR", monospace; font-variant-numeric: tabular-nums; text-shadow: 1px 1px #704021; }
+.hud-score strong { color: #ffdb65; font: 500 1.35em ui-monospace, "Pretendard Variable", "Noto Sans KR", monospace; font-variant-numeric: tabular-nums; text-shadow: 1px 1px #704021; }
 .game-canvas {
   position: absolute;
   inset: 0;
@@ -539,6 +594,12 @@ button:focus-visible { outline: 3px solid #fff2b1; outline-offset: 3px; }
   height: 100%;
   touch-action: none;
   image-rendering: pixelated;
+}
+.play-stage .terrain-map,
+.play-stage .super-terrain,
+.play-stage .game-canvas {
+  translate: var(--impact-x, 0px) var(--impact-y, 0px);
+  scale: var(--impact-scale, 1);
 }
 .health-display {
   position: absolute;
@@ -566,7 +627,7 @@ button:focus-visible { outline: 3px solid #fff2b1; outline-offset: 3px; }
   background: transparent;
   box-shadow: none;
   cursor: pointer;
-  font: 600 clamp(9px, 2.4cqw, 16px) "Noto Sans KR", sans-serif;
+  font: 600 clamp(9px, 2.4cqw, 16px) "Pretendard Variable", "Noto Sans KR", sans-serif;
 }
 .bomb-control:disabled { cursor: default; }
 .bomb-icons { display: flex; flex-direction: column; align-items: center; gap: .15cqw; }
@@ -612,11 +673,14 @@ button:focus-visible { outline: 3px solid #fff2b1; outline-offset: 3px; }
   position: absolute; right: 0; top: 45%; z-index: 2; display: grid; justify-items: center; gap: 4px;
   padding: 7px 4px; border: 2px solid #e89b43; border-right: 0; background: #704021; color: #ffe4ae;
   box-shadow: inset 0 2px #ffbc6377, 0 3px #382014; cursor: pointer;
-  font: 600 clamp(10px, 2.7cqw, 15px) "Noto Sans KR", sans-serif;
+  font: 600 clamp(10px, 2.7cqw, 15px) "Pretendard Variable", "Noto Sans KR", sans-serif;
 }
 .dashboard-tab span { writing-mode: vertical-rl; letter-spacing: .1em; }
 .dashboard-tab svg { width: clamp(16px, 5cqw, 24px); height: auto; }
-.dashboard-tab:hover { background: #965724; }
+.dashboard-tab:hover {
+  background: linear-gradient(135deg, #a76939, #784621);
+  opacity: 1;
+}
 .patch-notes-tab { left: 0; right: auto; border-right: 2px solid #e89b43; border-left: 0; }
 .left-title-tabs {
   position: absolute;
@@ -658,6 +722,22 @@ button:focus-visible { outline: 3px solid #fff2b1; outline-offset: 3px; }
 }
 .patch-note-content { padding: 16px 2px 4px; line-height: 1.6; overflow-wrap: anywhere; }
 .patch-note-content h3 { font-size: 17px; }
+.patch-category > h3 {
+  margin: 18px 0 4px;
+  padding: 5px 8px;
+  border-left: 4px solid #d88b39;
+  background: #a5633026;
+  font-size: 15px;
+}
+.patch-points {
+  margin: 5px 0 0;
+  padding-left: 18px;
+  list-style: disc;
+  font-size: 14px;
+  line-height: 1.65;
+  word-break: keep-all;
+}
+.patch-points li + li { margin-top: 4px; }
 .patch-note-content p { margin: 8px 0; }
 .patch-note-scroll {
   max-height: min(55dvh, 480px);
@@ -703,10 +783,10 @@ button:focus-visible { outline: 3px solid #fff2b1; outline-offset: 3px; }
   background: var(--dialog-bg); border: 3px solid var(--dialog-border);
   box-shadow: inset 0 3px #e69a4d80, 0 0 0 3px #402517, 0 6px #402517aa;
 }
-.result-card h2 { font: 600 clamp(18px, 4cqw, 24px) "Noto Sans KR", sans-serif; }
+.result-card h2 { font: 600 clamp(18px, 4cqw, 24px) "Pretendard Variable", "Noto Sans KR", sans-serif; }
 .result-score { display: grid; gap: 4px; margin: 12px 0; }
 .result-score strong, .result-stats strong, .rank-number {
-  font-family: ui-monospace, "Noto Sans KR", monospace; font-weight: 500; font-variant-numeric: tabular-nums;
+  font-family: ui-monospace, "Pretendard Variable", "Noto Sans KR", monospace; font-weight: 500; font-variant-numeric: tabular-nums;
 }
 .result-score strong { font-size: clamp(24px, 7cqw, 42px); color: #ffbc59; }
 .theme-light .result-score strong { color: #884310; }
@@ -793,7 +873,7 @@ button:focus-visible { outline: 3px solid #fff2b1; outline-offset: 3px; }
   border: 3px solid var(--dialog-border);
   border-radius: 18px;
   box-shadow: inset 0 3px #e69a4d80, inset 0 -4px #542d19a0, 0 0 0 3px #402517, 0 8px 0 #402517aa;
-  font-family: "Noto Sans KR", sans-serif;
+  font-family: "Pretendard Variable", "Noto Sans KR", sans-serif;
   font-weight: 500;
   text-shadow: none;
 }
@@ -801,13 +881,15 @@ button:focus-visible { outline: 3px solid #fff2b1; outline-offset: 3px; }
 .game-dialog h2 { font-size: 22px; font-weight: 600; margin: 0 0 16px; }
 .game-dialog h3 { font-size: 14px; font-weight: 600; margin: 0 0 6px; }
 .game-dialog button {
-  border: 2px solid var(--dialog-border);
-  border-radius: 0;
+  border: 1px solid var(--dialog-border);
+  border-radius: 8px;
   background: var(--dialog-button);
   color: var(--dialog-fg);
   font: inherit;
   font-weight: 500;
-  box-shadow: inset 0 2px #ffc77b65, inset 0 -2px #4e281b80;
+  padding: 8px 14px;
+  min-height: 38px;
+  box-shadow: inset 0 1px #ffc77b45;
   cursor: pointer;
 }
 .game-dialog button:hover, .game-dialog button[aria-pressed="true"] {
@@ -824,9 +906,40 @@ button:focus-visible { outline: 3px solid #fff2b1; outline-offset: 3px; }
   right: 10px;
   width: 32px;
   height: 32px;
+  min-height: 32px;
+  padding: 0;
   font-size: 22px;
   line-height: 1;
 }
+.notice-dialog {
+  width: min(92vw, 440px);
+  padding: 36px 28px 26px;
+  text-align: center;
+}
+.notice-dialog h2 {
+  margin: 0 20px 10px;
+  font-size: clamp(22px, 5vw, 28px);
+  font-weight: 650;
+  letter-spacing: -.035em;
+}
+.notice-description {
+  margin: 0 0 24px;
+  font-size: 16px;
+  line-height: 1.6;
+  opacity: .9;
+}
+.notice-dialog .notice-confirm {
+  display: block;
+  width: 100%;
+  min-height: 46px;
+  border-color: #d58a35;
+  border-radius: 10px;
+  background: #ffb74f;
+  color: #492b19;
+  font-weight: 600;
+  box-shadow: inset 0 1px #ffe3a3;
+}
+.notice-dialog .notice-confirm:hover { background: #ffc66b; }
 .dialog-actions { display: grid; gap: 9px; }
 .dialog-actions button, .settings-back { min-height: 42px; padding: 8px 12px; }
 .quit-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
@@ -890,16 +1003,23 @@ button:focus-visible { outline: 3px solid #fff2b1; outline-offset: 3px; }
   border-color: #e99743;
   background: repeating-linear-gradient(to top, #f9a43c 0 4px, #b96727 4px 6px);
 }
-.settings-back { width: 100%; }
+.settings-back { width: 100%; display: block; margin-top: 16px; }
+.game-dialog .settings-back,
+.game-dialog .settings-back:hover {
+  background: linear-gradient(180deg, #ffd477, #edaa3e);
+  color: #39230f;
+  border-color: #e9a34b;
+  box-shadow: inset 0 1px #fff0b9, 0 2px #7c481d;
+}
 .settings-dialog {
-  font-family: "Noto Sans KR", sans-serif;
+  font-family: "Pretendard Variable", "Noto Sans KR", sans-serif;
   font-weight: 500;
 }
 .settings-dialog h2 { font-weight: 600; font-size: 21px; }
 .settings-dialog h3 { font-weight: 600; font-size: 15px; }
 .settings-dialog button { font-weight: 500; }
 
-.guide-dialog { width: min(92vw, 520px); font-family: "Noto Sans KR", sans-serif; }
+.guide-dialog { width: min(92vw, 520px); font-family: "Pretendard Variable", "Noto Sans KR", sans-serif; }
 .guide-sections { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; margin-bottom: 14px; }
 .guide-sections button { min-height: 40px; padding: 4px; font-size: clamp(11px, 3vw, 14px); }
 .guide-scroll { max-height: min(55dvh, 480px); overflow-y: auto; overscroll-behavior: contain; padding: 2px 8px 4px 0; scrollbar-color: #bd7132 #56321e; }
@@ -913,6 +1033,10 @@ button:focus-visible { outline: 3px solid #fff2b1; outline-offset: 3px; }
 .theme-light .guide-planned, .theme-light .guide-points { color: #854313; }
 .guide-entry { display: flex; align-items: center; gap: 14px; padding: 12px 0; border-bottom: 1px solid var(--dialog-border); }
 .guide-entry h3 { margin-top: 0; }
+.guide-boss-patterns { margin: 8px 0 0; padding: 0; list-style: none; font-size: 13px; line-height: 1.55; }
+.guide-boss-patterns li + li { margin-top: 5px; }
+.guide-boss-patterns strong { color: var(--dialog-accent); margin-right: 4px; }
+.theme-light .guide-boss-patterns strong { color: #854313; }
 .guide-entry .guide-enemy-name {
   color: var(--dialog-accent);
   font-size: 19px;
@@ -962,7 +1086,7 @@ button:focus-visible { outline: 3px solid #fff2b1; outline-offset: 3px; }
   gap: 3px;
   text-align: center;
   color: #ffe6c6;
-  font: 700 clamp(11px, 2.8cqw, 18px) "Noto Sans KR", sans-serif;
+  font: 700 clamp(11px, 2.8cqw, 18px) "Pretendard Variable", "Noto Sans KR", sans-serif;
   text-shadow: 1px 2px #3a1720;
 }
 .boss-track {
@@ -985,4 +1109,267 @@ button:focus-visible { outline: 3px solid #fff2b1; outline-offset: 3px; }
   image-rendering: pixelated;
   background: #35251e;
   border: 1px solid #a46936;
+}
+
+/* 메뉴와 창에 공통으로 사용하는 표면과 버튼 */
+.arcade-shell {
+  --ui-edge: #a96431;
+  --ui-highlight: #f2b66b;
+  --ui-panel: #452a1c;
+  --ui-panel-deep: #302016;
+  --ui-surface: #704326;
+  --ui-surface-hover: #875431;
+  --ui-text: #ffe8c2;
+  --ui-muted: #e0be96;
+  --ui-gold: #f3b64f;
+  --ui-gold-dark: #b86b28;
+  --ui-ink: #352315;
+  --ui-focus: #ffdb83;
+  --ui-panel-fill: linear-gradient(155deg, #543522 0%, #452a1c 48%, #382318 100%);
+  --ui-button-fill: linear-gradient(180deg, #805033, #684024);
+  --ui-primary-fill: linear-gradient(180deg, #ffd47a 0%, #f3b64f 56%, #df9739 100%);
+  --ui-panel-shadow: inset 0 1px 0 #ffe0aa70, inset 0 -2px 0 #21140c80,
+    0 0 0 1px #6f4028, 0 12px 32px #190e0a85;
+}
+.arcade-shell.theme-light {
+  --ui-edge: #a96330;
+  --ui-highlight: #ffe3a5;
+  --ui-panel: #f1d3a0;
+  --ui-panel-deep: #dfb47a;
+  --ui-surface: #e4b77d;
+  --ui-surface-hover: #efc68d;
+  --ui-text: #492b19;
+  --ui-muted: #70492b;
+  --ui-focus: #80400e;
+  --ui-panel-fill: linear-gradient(155deg, #fbe2b5, #f1d3a0 55%, #e4bb82);
+  --ui-button-fill: linear-gradient(180deg, #efca91, #dca96c);
+  --ui-panel-shadow: inset 0 1px 0 #fff0cf, inset 0 -2px 0 #a66b3b55,
+    0 0 0 1px #9d6030, 0 12px 32px #30201465;
+}
+
+.game-dialog, .account-dialog {
+  background: var(--ui-panel-fill);
+  color: var(--ui-text);
+  border: 1px solid var(--ui-edge);
+  border-radius: 16px;
+  box-shadow: var(--ui-panel-shadow);
+}
+.game-dialog {
+  padding: 26px 22px 22px;
+}
+.game-dialog::backdrop, .account-dialog::backdrop {
+  background: #1e140fc4;
+  backdrop-filter: blur(3px);
+}
+.game-dialog h2, .account-dialog-content h2 {
+  font-family: "Pretendard Variable", "Noto Sans KR", sans-serif;
+  font-weight: 650;
+  letter-spacing: -.035em;
+}
+.game-dialog h2 {
+  padding: 0 28px 13px 0;
+  margin-bottom: 16px;
+  border-bottom: 1px solid color-mix(in srgb, var(--ui-edge) 65%, transparent);
+}
+.game-dialog button, .account-dialog .account-dialog-action {
+  background: var(--ui-button-fill);
+  color: var(--ui-text);
+  border: 1px solid var(--ui-edge);
+  border-radius: 9px;
+  box-shadow: inset 0 1px 0 #ffdc9b38, 0 2px 0 #2b190f65;
+  font-weight: 550;
+}
+.game-dialog button[aria-pressed="true"] {
+  background: var(--ui-primary-fill);
+  color: var(--ui-ink);
+  border-color: var(--ui-gold-dark);
+}
+.game-dialog .dialog-close, .account-dialog .account-dialog-close {
+  background: var(--ui-button-fill);
+  color: var(--ui-text);
+  border: 1px solid var(--ui-edge);
+  border-radius: 9px;
+  box-shadow: inset 0 1px 0 #ffdc9b38;
+}
+.game-dialog .notice-confirm {
+  background: var(--ui-primary-fill);
+  color: var(--ui-ink);
+  border-color: var(--ui-gold-dark);
+}
+.notice-dialog h2 { padding: 0 0 12px; margin: 0 20px 12px; }
+.game-dialog button:focus-visible, .account-dialog button:focus-visible,
+.title-actions button:focus-visible, .title-selection button:focus-visible,
+.dashboard-tab:focus-visible, .profile-trigger:focus-visible, .google-login-button:focus-visible {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: 3px;
+}
+.game-dialog button:disabled, .account-dialog button:disabled { opacity: .55; cursor: not-allowed; }
+
+.title-actions .start-button, .title-actions .guide-button {
+  clip-path: none;
+  border: 1px solid #c48a4d;
+  border-radius: 10px;
+  background: linear-gradient(180deg, #805033, #5e3822);
+  color: #ffe8c2;
+  text-shadow: 0 1px #301a10;
+  box-shadow: inset 0 1px #ffdb9b66, 0 3px #2e1a10, 0 5px 12px #14201477;
+  font-weight: 550;
+  letter-spacing: -.02em;
+}
+.title-actions .start-button {
+  background: var(--ui-primary-fill);
+  border-color: #ffe1a0;
+  color: var(--ui-ink);
+  text-shadow: 0 1px #ffe4a3;
+  font-weight: 650;
+  box-shadow: inset 0 1px #fff0c2, 0 3px #985823, 0 5px 12px #14201477;
+}
+.title-selection {
+  padding: clamp(10px, 3cqw, 20px);
+  border: 1px solid #bf803e;
+  border-radius: 14px;
+  background: linear-gradient(155deg, #4b2e20f5, #352217f5);
+  box-shadow: inset 0 1px #ffd18a55, 0 5px 16px #101b13aa;
+}
+.title-selection h2 { letter-spacing: -.04em; font-weight: 650; text-shadow: 0 2px #27170e; }
+.title-selection button {
+  background: linear-gradient(180deg, #805033, #684024);
+  border: 1px solid #bc8042;
+  border-radius: 9px;
+  box-shadow: inset 0 1px #ffd79c44, 0 2px #302016;
+  font-weight: 550;
+  letter-spacing: -.02em;
+}
+.title-selection .selection-back {
+  background: linear-gradient(180deg, #ffd477, #edaa3e);
+  color: #39230f;
+  border-color: #e9a34b;
+  box-shadow: inset 0 1px #fff0b9, 0 2px #7c481d;
+  margin-top: 8px;
+}
+.title-selection .selection-back:hover {
+  background: linear-gradient(180deg, #ffe09a, #f5b64b);
+  color: #39230f;
+}
+.practice-grid button[aria-pressed="true"] {
+  border-color: #ffca69;
+  background: #92582d;
+  box-shadow: inset 0 0 0 1px #ffca6955;
+}
+.dashboard-tab {
+  background: linear-gradient(135deg, #815132, #5b3520);
+  border-color: #c88846;
+  box-shadow: inset 0 1px #ffc97c77, 0 3px 8px #21150e99;
+}
+.hud-pause, .hud-score {
+  background: linear-gradient(155deg, #704629f2, #492b1cf2);
+  border-color: #ce8740;
+  box-shadow: inset 0 1px #f4b96988, inset 0 -2px #332014, 0 2px 4px #21150e88;
+  border-radius: 5px;
+}
+.loadout-panel {
+  background: linear-gradient(145deg, #422a1eeb, #302117ef);
+  border-color: #b7793e;
+  box-shadow: inset 0 1px #f8bc7255, 0 2px 4px #21150e88;
+  border-radius: 5px;
+}
+.result-card {
+  background: var(--ui-panel-fill);
+  border: 1px solid var(--ui-edge);
+  border-radius: 14px;
+  box-shadow: var(--ui-panel-shadow);
+}
+.result-card .over-actions button {
+  border-radius: 8px;
+  min-height: 36px;
+  font-family: "Pretendard Variable", "Noto Sans KR", sans-serif;
+  font-weight: 600;
+}
+.result-score {
+  padding: 10px 6px;
+  border-block: 1px solid var(--ui-edge);
+  background: #a4642620;
+}
+.patch-category > h3, .guide-intro, .record-stats > div, .podium-place {
+  border-radius: 8px;
+}
+.patch-entry-image {
+  border: 1px solid #ac723b;
+  border-radius: 8px;
+  background: linear-gradient(145deg, #493022, #302117);
+  box-shadow: inset 0 1px #ffd79c33;
+}
+.account-dialog-content {
+  padding: 36px 22px 24px;
+  background: linear-gradient(155deg, #452919cc, #382318ee), url("/game/pixel/jungle.png") center / 340px auto;
+}
+.theme-light .account-dialog-content {
+  background: linear-gradient(#f1d3a0e8, #e4b77dee), url("/game/pixel/jungle.png") center / 340px auto;
+}
+.auth-panel {
+  border-radius: 16px;
+  border: 1px solid #c88846;
+  background: linear-gradient(155deg, #543522, #382318);
+  box-shadow: inset 0 1px #ffe0aa70, 0 0 0 1px #6f4028, 0 12px 32px #190e0a85;
+}
+.auth-close { border-radius: 8px; border-width: 1px; }
+@media (hover: hover) {
+  .title-actions .guide-button:hover {
+    background: linear-gradient(180deg, #95613c, #784829);
+    color: #ffe8c2;
+  }
+  .title-selection button:hover,
+  .game-dialog button:not(.notice-confirm):not(.wave-button):not(.quit-yes):not(.quit-no):not([aria-pressed="true"]):hover,
+  .account-dialog .account-dialog-action:hover {
+    background: var(--ui-surface-hover);
+    color: var(--ui-text);
+  }
+  .title-actions .start-button:hover, .game-dialog button[aria-pressed="true"]:hover {
+    background: var(--ui-primary-fill);
+    color: var(--ui-ink);
+    filter: brightness(1.07);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .title-actions button {
+    transition: box-shadow .15s ease, filter .15s ease;
+  }
+  .title-selection button, .game-dialog button,
+  .account-dialog button {
+    transition: background-color .15s ease, box-shadow .15s ease, filter .15s ease;
+  }
+}
+
+.training-setup { width: min(92vw, 480px); max-height: min(90dvh, 760px); overflow-y: auto; }
+.training-subtitle { margin: 0 0 16px; color: var(--ui-text); font-size: .95rem; }
+.training-difficulties, .training-fields { display: grid; gap: 10px; }
+.training-difficulties button { display: flex; align-items: center; justify-content: space-between; padding: 14px; }
+.training-difficulties button span { font-size: .8rem; opacity: .85; }
+.training-presets { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; margin-bottom: 16px; }
+.training-presets button { padding: 9px 2px; font-size: .85rem; }
+.training-field { display: flex; align-items: center; gap: 10px; padding: 8px; border-bottom: 1px solid var(--ui-edge); }
+.training-field img { image-rendering: pixelated; }
+.training-field span { flex: 1; font-size: .9rem; }
+.training-field select { background: var(--ui-button-fill); color: var(--ui-text); border: 1px solid var(--ui-edge); border-radius: 6px; padding: 5px; }
+.training-field input { width: 20px; height: 20px; accent-color: #dc9137; }
+.training-actions { display: flex; gap: 8px; margin-top: 16px; }
+.training-actions > button { flex: 1; min-width: 0; padding: 10px 5px; }
+.game-dialog .training-start { background: var(--ui-primary-fill); color: var(--ui-ink); }
+.training-result-overlay { position: absolute; inset: 0; z-index: 8; display: grid; place-items: center; background: #160d09a8; }
+.training-result-card { width: 80%; padding: 18px; text-align: center; background: #452b1c; color: #ffe7b5; border: 3px solid #d28b41; border-radius: 16px; box-shadow: 0 4px 0 #372013; }
+.training-result-card h2 { font-size: 1.1rem; margin-bottom: 8px; }
+.training-result-card p { font-size: .85rem; margin: 6px 0; }
+.training-result-boss { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 6px 0; font-size: .9rem; }
+.training-result-boss img { image-rendering: pixelated; object-fit: contain; }
+.training-result-time { font-family: ui-monospace, monospace; font-size: 1.6rem; color: #ffcf67; }
+.training-result-card button { background: #704326; color: #ffe7b5; border: 1px solid #d28b41; padding: 8px; }
+@media (hover: hover) {
+  .training-result-card button:hover {
+    background: #965724;
+    color: #fff0c4;
+  }
+}
+.training-result-card button:focus-visible {
+  outline: 2px solid #ffd477;
+  outline-offset: 2px;
 }

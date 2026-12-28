@@ -6,6 +6,39 @@ import { BOSSES, createBoss, bossDamage, stepBoss } from '../components/game/bos
 const idle = { dx: 0, dy: 0 };
 const noDrop = () => .99;
 
+test('드라고 폭격은 24회 예고 후 복귀한다', () => {
+  const w = freshWorld(noDrop);
+  w.stage = 4;
+  const b = w.boss = createBoss(4);
+  Object.assign(b, { y: 195, pattern: -1, timer: 0 });
+  stepBoss(w, 0, () => 0, () => {}, () => {});
+  assert.ok(b.raid);
+  let waves = 0;
+  for (let i = 0; i < 140; i++) {
+    if (b.raid) waves = Math.max(waves, b.raid.waves);
+    stepBoss(w, .1, noDrop, () => {}, () => {});
+  }
+  assert.equal(waves, 24);
+  assert.equal(b.raid, undefined);
+  assert.equal(b.y, 195);
+});
+
+test('트릴로보 구르기는 이동 경로에서 플레이어와 충돌한다', () => {
+  const w = freshWorld(noDrop);
+  const b = w.boss = createBoss(3);
+  Object.assign(b, { y: 400, x: 200, shield: true, bounce: {
+    phase: 'bounce', vx: 650, vy: 0, hits: 0, remaining: 0,
+    startX: 200, startY: 400, homeX: 200, homeY: 400, shake: 0
+  } });
+  w.x = 350; w.y = 400;
+  let hits = 0;
+  stepBoss(w, .4, noDrop, () => {}, () => { hits++; });
+  assert.equal(hits, 1);
+  b.bounce.phase = 'groggy'; b.bounce.remaining = 4;
+  stepBoss(w, .1, noDrop, () => {}, () => { hits++; });
+  assert.equal(hits, 1);
+});
+
 test('보스 크기와 공격 영역 배율이 적용된다', () => {
   const w = freshWorld(noDrop);
   w.boss = createBoss(1);

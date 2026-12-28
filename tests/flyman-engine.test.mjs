@@ -20,6 +20,37 @@ function collect(w, kind, age = 0, phase = 0) {
   stepWorld(w, 0, idle, noDrop);
 }
 
+test("피격 후 1초 동안 추가 공격 피해를 막습니다", () => {
+  const w = world();
+  const shoot = () => w.enemyBullets.push({ x: w.x, y: w.y, vx: 0, vy: 0, kind: "sting" });
+  shoot(); shoot();
+  stepWorld(w, 0, idle, noDrop);
+  assert.equal(w.health, MAX_HEALTH - 1);
+  assert.equal(w.hitInvulnerable, 1);
+  shoot();
+  stepWorld(w, .5, idle, noDrop);
+  assert.equal(w.health, MAX_HEALTH - 1);
+  stepWorld(w, .5, idle, noDrop);
+  shoot();
+  stepWorld(w, 0, idle, noDrop);
+  assert.equal(w.health, MAX_HEALTH - 2);
+});
+
+test("네온 쉴드 소모만으로는 피격 무적이 시작되지 않습니다", () => {
+  const w = world();
+  w.shield = true;
+  const shoot = () => w.enemyBullets.push({ x: w.x, y: w.y, vx: 0, vy: 0, kind: "sting" });
+  shoot();
+  stepWorld(w, 0, idle, noDrop);
+  assert.equal(w.shield, false);
+  assert.equal(w.health, MAX_HEALTH);
+  assert.equal(w.hitInvulnerable, 0);
+  shoot();
+  stepWorld(w, 0, idle, noDrop);
+  assert.equal(w.health, MAX_HEALTH - 1);
+  assert.equal(w.hitInvulnerable, 1);
+});
+
 test("적별 체력과 점수, 이동속도", () => {
   assert.deepEqual(ENEMIES.map(e => e.hp), [9, 2, 30, 7, 5, 10, 1.5, 300]);
   assert.deepEqual(ENEMIES.map(e => e.score), [100, 50, 300, 80, 50, 100, 20, 500]);
@@ -96,6 +127,7 @@ test("벌침 발사, 보호막과 파리 충돌", () => {
   stepWorld(w, 0, idle, noDrop);
   assert.equal(w.shield, false);
   assert.equal(w.health, MAX_HEALTH);
+  stepWorld(w, 1, idle, noDrop);
   w.enemies.push(enemy(3, w.x, w.y));
   stepWorld(w, 0, idle, noDrop);
   assert.equal(w.slow, 2);
