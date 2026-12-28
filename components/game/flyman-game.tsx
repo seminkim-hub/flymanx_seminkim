@@ -204,13 +204,16 @@ export default function FlymanGame() {
   const [preferences, setPreferences] = useState<Preferences>(DEFAULT_PREFERENCES);
   const preferencesRef = useRef(DEFAULT_PREFERENCES);
   const audioRef = useRef<HTMLAudioElement>(null);
+  const superAudioRef = useRef<HTMLAudioElement>(null);
+  const musicUrls = useRef<{ normal?: string; super?: string }>({});
   const titleAudioRef = useRef<HTMLAudioElement>(null);
   const titleEnabled = useRef(true);
   const titleGraph = useRef<{ context: AudioContext; gain: GainNode } | null>(null);
   const lastAuthUser = useRef<string | null | undefined>(undefined);
   const [spaceTransition, setSpaceTransition] = useState(false);
   const superTrack = useRef(false);
-  const normalTrackTime = useRef(0);
+  const trackChangeId = useRef(0);
+  const musicWanted = useRef(false);
   const audioGraph = useRef<{ context: AudioContext; gain: GainNode } | null>(null);
   const boomBuffer = useRef<AudioBuffer | null>(null);
   const boomSources = useRef<AudioBufferSourceNode[]>([]);
@@ -346,29 +349,85 @@ export default function FlymanGame() {
     else if (titleAudioRef.current) titleAudioRef.current.volume = next.volume / 5 * 0.8;
     const volume = next.volume / 5 * 0.8 * (superTrack.current ? 0.8 : 1);
     if (audioGraph.current) audioGraph.current.gain.gain.value = volume;
-    else if (audioRef.current) audioRef.current.volume = volume;
+    else {
+      if (audioRef.current) audioRef.current.volume = next.volume / 5 * 0.8;
+      if (superAudioRef.current) superAudioRef.current.volume = next.volume / 5 * 0.8 * 0.8;
+    }
     try { localStorage.setItem(PREFERENCES_KEY, JSON.stringify(next)); } catch { /* 저장소 제한 */ }
   };
 
+  // 일부 모바일 브라우저는 preload를 무시하므로 파일을 미리 받아 둡니다.
+  useEffect(() => {
+    const controller = new AbortController();
+    const urls = musicUrls.current;
+    const preload = async (kind: "normal" | "super", path: string, audio: HTMLAudioElement | null) => {
+      try {
+        const response = await fetch(path, { signal: controller.signal });
+        if (!response.ok) return;
+        const blob = await response.blob();
+        if (controller.signal.aborted) return;
+        const url = URL.createObjectURL(blob);
+        urls[kind] = url;
+        // 재생 중인 요소는 유지하고, 대기 중인 요소는 다운로드한 파일로 준비합니다.
+        const active = kind === "super" ? superTrack.current : !superTrack.current;
+        if (audio && (!audio.getAttribute("src") || (audio.paused && !active) ||
+          (audio.paused && audio.readyState === 0))) {
+          audio.src = url;
+          audio.load();
+          if (kind === "super") { try { audio.currentTime = 60; } catch { /* 메타데이터 대기 */ } }
+        }
+      } catch { /* 재생 시 네트워크 주소로 다시 시도합니다. */ }
+    };
+    void preload("normal", "/audio/flyman-bgm.mp3", audioRef.current);
+    void preload("super", "/audio/super-mode.mp3", superAudioRef.current);
+    return () => {
+      controller.abort();
+      for (const key of ["normal", "super"] as const) {
+        if (urls[key]) URL.revokeObjectURL(urls[key]!);
+        delete urls[key];
+      }
+    };
+  }, []);
+
+  const ensureTrack = useCallback((superMode: boolean) => {
+    const audio = superMode ? superAudioRef.current : audioRef.current;
+    if (audio && !audio.getAttribute("src")) {
+      audio.src = (superMode ? musicUrls.current.super : musicUrls.current.normal) ??
+        (superMode ? "/audio/super-mode.mp3" : "/audio/flyman-bgm.mp3");
+    }
+    return audio;
+  }, []);
+
   const changeTrack = useCallback((superMode: boolean, play = true) => {
-    const audio = audioRef.current;
-    if (!audio || superTrack.current === superMode) return;
-    if (superMode) normalTrackTime.current = audio.currentTime;
+    if (superTrack.current === superMode) return;
+    const changeId = ++trackChangeId.current;
+    const previous = superMode ? audioRef.current : superAudioRef.current;
     superTrack.current = superMode;
+    const audio = ensureTrack(superMode);
+    if (!audio) return;
+    if (superMode) { try { audio.currentTime = 60; } catch { /* 메타데이터 대기 */ } }
     const volume = preferencesRef.current.volume / 5 * 0.8 * (superMode ? 0.8 : 1);
     if (audioGraph.current) audioGraph.current.gain.gain.value = volume;
     else audio.volume = volume;
-    const seek = superMode ? 60 : normalTrackTime.current;
-    audio.onloadedmetadata = () => {
-      audio.currentTime = Number.isFinite(audio.duration) ? Math.min(seek, Math.max(0, audio.duration - 0.1)) : seek;
-      audio.onloadedmetadata = null;
-    };
-    audio.src = superMode ? "/audio/super-mode.mp3" : "/audio/flyman-bgm.mp3";
-    if (play) void audio.play().catch(() => {});
-  }, []);
+    if (play) {
+      musicWanted.current = true;
+      if (audioGraph.current) void audioGraph.current.context.resume().catch(() => {});
+      // 새 음원이 실제로 재생될 때까지 이전 음악을 유지합니다.
+      void audio.play().then(() => {
+        if (!musicWanted.current) audio.pause();
+        else if (trackChangeId.current === changeId) previous?.pause();
+        else if (superTrack.current !== superMode) audio.pause();
+      }).catch(() => {});
+    } else {
+      musicWanted.current = false;
+      previous?.pause();
+      audio.pause();
+    }
+  }, [ensureTrack]);
 
   const playMusic = useCallback((restart: boolean) => {
-    const audio = audioRef.current;
+    musicWanted.current = true;
+    const audio = ensureTrack(superTrack.current);
     if (!audio) return;
     if (!audioGraph.current) {
       try {
@@ -377,10 +436,13 @@ export default function FlymanGame() {
         if (AudioContextClass) {
           const context = titleGraph.current?.context ?? new AudioContextClass();
           const gain = context.createGain();
-          const source = context.createMediaElementSource(audio);
-          source.connect(gain);
+          const normal = ensureTrack(false);
+          const special = ensureTrack(true);
+          if (normal) context.createMediaElementSource(normal).connect(gain);
+          if (special) context.createMediaElementSource(special).connect(gain);
           gain.connect(context.destination);
-          audio.volume = 1;
+          if (normal) normal.volume = 1;
+          if (special) special.volume = 1;
           audioGraph.current = { context, gain };
         }
       } catch { /* 웹 오디오 미지원 환경은 기본 오디오 음량을 사용합니다. */ }
@@ -401,16 +463,25 @@ export default function FlymanGame() {
         ];
         void Promise.allSettled(files);
       }
-    } else audio.volume = preferencesRef.current.volume / 5 * 0.8 * (superTrack.current ? 0.8 : 1);
-    if (restart) audio.currentTime = 0;
-    void audio.play().catch(() => { /* 브라우저가 재생을 차단할 수 있습니다. */ });
-  }, []);
+    } else {
+      if (audioRef.current) audioRef.current.volume = preferencesRef.current.volume / 5 * 0.8;
+      if (superAudioRef.current) superAudioRef.current.volume = preferencesRef.current.volume / 5 * 0.8 * 0.8;
+    }
+    if (restart) { try { audio.currentTime = superTrack.current ? 60 : 0; } catch { /* 메타데이터 대기 */ } }
+    const selectedSuper = superTrack.current;
+    void audio.play().then(() => {
+      if (!musicWanted.current) audio.pause();
+      else if (superTrack.current === selectedSuper) {
+        (selectedSuper ? audioRef.current : superAudioRef.current)?.pause();
+      } else audio.pause();
+    }).catch(() => { /* 브라우저가 재생을 차단할 수 있습니다. */ });
+  }, [ensureTrack]);
 
   useEffect(() => {
     if (mode !== "playing") return;
     const retryMusic = () => {
       if (document.hidden) return;
-      const audio = audioRef.current;
+      const audio = superTrack.current ? superAudioRef.current : audioRef.current;
       if (audio && (audio.paused || audioGraph.current?.context.state === "suspended")) {
         titleAudioRef.current?.pause();
         playMusic(false);
@@ -600,7 +671,6 @@ export default function FlymanGame() {
     setSaveStatus("idle");
     stopBoom();
     stopSounds();
-    normalTrackTime.current = 0;
     changeTrack(false, false);
     world.current = freshWorld();
     keys.current.clear();
@@ -666,11 +736,14 @@ export default function FlymanGame() {
   }, [mode, trainingResult, userId, saveTraining]);
 
   const pause = useCallback(() => {
+    musicWanted.current = false;
+    trackChangeId.current++;
     stopBoom();
     stopSounds();
     keys.current.clear();
     dragging.current = null;
     audioRef.current?.pause();
+    superAudioRef.current?.pause();
     setMode("paused");
   }, [stopBoom, stopSounds]);
 
@@ -692,6 +765,8 @@ export default function FlymanGame() {
   }, [playMusic]);
 
   const goHome = () => {
+    musicWanted.current = false;
+    trackChangeId.current++;
     trainingRun.current = null;
     setTrainingActive(false);
     setTrainingResult(null);
@@ -700,9 +775,10 @@ export default function FlymanGame() {
     stopBoom();
     stopSounds();
     audioRef.current?.pause();
-    normalTrackTime.current = 0;
+    superAudioRef.current?.pause();
     changeTrack(false, false);
     if (audioRef.current) audioRef.current.currentTime = 0;
+    if (superAudioRef.current) { try { superAudioRef.current.currentTime = 60; } catch { /* 메타데이터 대기 */ } }
     titleEnabled.current = true;
     setMode("start");
   };
@@ -939,11 +1015,14 @@ export default function FlymanGame() {
         sprites.current[`boss-${w.stage}`], sprites.current["boss-2-body"], sprites.current["boss-2-tail"]);
       if (w.bombEffect > 0) drawBombEffect(ctx, w.bombEffect);
       if (w.health <= 0 || w.victory) {
+        musicWanted.current = false;
+        trackChangeId.current++;
         stopBoom();
         stopSounds();
         pressedKeys.clear();
         dragging.current = null;
         audioRef.current?.pause();
+        superAudioRef.current?.pause();
         if (trainingRun.current) {
           const timeMs = Math.max(1, Math.round(w.elapsed * 1000));
           setTrainingMs(timeMs);
@@ -978,7 +1057,11 @@ export default function FlymanGame() {
 
   return (
     <main className={`arcade-shell theme-${preferences.theme}`}>
-      <audio ref={audioRef} src="/audio/flyman-bgm.mp3" loop preload="none" />
+      <audio ref={audioRef} loop preload="auto" />
+      <audio ref={superAudioRef} loop preload="auto" onLoadedMetadata={event => {
+        const audio = event.currentTarget;
+        if (audio.currentTime < 60) { try { audio.currentTime = Math.min(60, Math.max(0, audio.duration - 0.1)); } catch { /* 재생 시 재시도 */ } }
+      }} />
       <audio ref={titleAudioRef} src="/audio/main-title.mp3" loop preload="auto" />
       <section className={`game-stage ${mode === "start" ? "title-stage" : "play-stage"} ${mode === "playing" ? "" : "is-paused"}` } data-stage={mode === "start" ? 1 : stage} aria-label="플라이맨 엑스 게임 화면">
         {(freeMode && mode !== "start" ? [6, 7] : stage > 1 && mode !== "start" ? [stage - 1, stage] : [1]).map(map =>

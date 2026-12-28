@@ -120,6 +120,9 @@ const entries: { title: string; cards: ReleaseCard[] }[] = [
       { category: "모바일 환경", title: "전투기 이동", status: "개선", points: [
         "게임 화면 어디서든 터치하고 드래그해 전투기를 이동할 수 있습니다.",
       ] },
+      { category: "모바일 환경", title: "배경음악 전환", status: "개선", points: [
+        "인게임 및 슈퍼모드 음악을 미리 불러와 화면 전환 시 재생 지연을 줄였습니다.",
+      ] },
     ],
   },
 ];
